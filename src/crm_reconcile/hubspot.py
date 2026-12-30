@@ -176,20 +176,26 @@ class HubSpot:
                 r["company"] = links.get(r["id"])
         return System(**out)
 
-    def apply(self, fix: dict) -> bool:
-        """Writes one approved fix. Returns False, writing nothing, when HubSpot already holds the value."""
+    def apply(self, fix: dict) -> str:
+        """Writes one approved fix: "written", "already set", or "changed since diagnose" (the live value is no
+        longer the one the fix was built on, so nothing is written and a person looks again)."""
         if fix["kind"] == "set_company" and fix["object"] == "contacts":
-            return self._converge_links("contacts", {fix["id"]: fix["company_id"]}) > 0
+            current = self._links("contacts", [fix["id"]]).get(fix["id"])
+            status = _status(current, fix["company_id"], fix["expected"])
+            if status == "written":
+                self._converge_links("contacts", {fix["id"]: fix["company_id"]})
+            return status
         if fix["kind"] != "update":
             raise ValueError(f"HubSpot fixes of kind {fix['kind']!r} are made by a person, not applied")
         object_, field_ = fix["object"], fix["field"]
         prop, path = PROPS[object_][field_], f"/crm/v3/objects/{object_}/{fix['id']}"
         _, stages = self._stage_ids()
-        current = self.http.request("GET", path, params={"properties": prop})["properties"].get(prop)
-        if self._to_neutral(object_, field_, current, stages) == fix["value"]:
-            return False
-        self.http.request("PATCH", path, json={"properties": {prop: self._to_hubspot(field_, fix["value"], stages)}})
-        return True
+        live = self.http.request("GET", path, params={"properties": prop})["properties"].get(prop)
+        status = _status(self._to_neutral(object_, field_, live, stages), fix["value"], fix["expected"])
+        if status == "written":
+            self.http.request("PATCH", path,
+                              json={"properties": {prop: self._to_hubspot(field_, fix["value"], stages)}})
+        return status
 
     def _ids(self, object_: str, keys: list[str]) -> dict[str, str]:
         out = {}
@@ -201,3 +207,9 @@ class HubSpot:
         if missing:
             raise RuntimeError(f"HubSpot {object_}: {len(missing)} records not found after upsert")
         return out
+
+
+def _status(current, target, expected) -> str:
+    if current == target:
+        return "already set"
+    return "written" if current == expected else "changed since diagnose"

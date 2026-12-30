@@ -79,7 +79,7 @@ def test_pairs_matched_by_domain_or_email_but_not_linked_get_a_link_fix_with_the
     for f in links:
         key = f["records"][0]["seed_key"]
         assert f["fix"] == {"kind": "link", "system": "salesforce", "object": f["object"],
-                            "id": sf[f["object"]][key]["id"], "hubspot_id": hs_ids[f["object"]][key]}
+                            "id": sf[f["object"]][key]["id"], "hubspot_id": hs_ids[f["object"]][key], "expected": None}
 
 
 def test_field_conflicts_are_found_exactly_and_the_fix_copies_the_owners_value():
@@ -93,7 +93,7 @@ def test_field_conflicts_are_found_exactly_and_the_fix_copies_the_owners_value()
         other = "salesforce" if owner == "hubspot" else "hubspot"
         target = next(r for r in f["records"] if r["system"] == other)
         assert f["fix"] == {"kind": "update", "system": other, "object": f["object"], "id": target["id"],
-                            "field": f["field"], "value": f["values"][owner]}
+                            "field": f["field"], "value": f["values"][owner], "expected": f["values"][other]}
 
 
 def test_contacts_without_a_company_get_linked_to_the_company_the_other_system_has():
@@ -108,7 +108,7 @@ def test_contacts_without_a_company_get_linked_to_the_company_the_other_system_h
         company_key = next(c for c in getattr(ds, other).contacts if c["seed_key"] == key)["company"]
         company_id = next(c["id"] for c in getattr(snap, f["system"]).companies if c["seed_key"] == company_key)
         assert f["fix"] == {"kind": "set_company", "system": f["system"], "object": "contacts",
-                            "id": f["records"][0]["id"], "company_id": company_id}
+                            "id": f["records"][0]["id"], "company_id": company_id, "expected": None}
 
 
 def test_open_deals_past_their_close_date_are_flagged_for_their_owner_not_auto_fixed():

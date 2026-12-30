@@ -104,7 +104,8 @@ def apply(args) -> None:
         raise SystemExit("no out/findings.json: run `diagnose` first")
     findings = {f["id"]: f for f in json.loads(FINDINGS.read_text())["findings"]}
     if args.safe:
-        chosen = [f for f in findings.values() if f["fix"] and f["fix"]["kind"] in SAFE_KINDS]
+        chosen = [f for f in findings.values() if f["fix"] and f["fix"]["kind"] in SAFE_KINDS
+                  and f["fix"].get("value", f["fix"].get("hubspot_id")) is not None]  # blanking a field: by id only
     else:
         unknown = [i for i in args.ids if i not in findings]
         if unknown or not args.ids:
@@ -116,12 +117,15 @@ def apply(args) -> None:
             raise SystemExit(f"{manual}: merges, creates and stale deals are made by a person, not applied")
     hs, sf = _systems()
     adapters = {"hubspot": hs, "salesforce": sf}
-    written = 0
+    outcomes = Counter()
     for f in chosen:
-        changed = adapters[f["fix"]["system"]].apply(f["fix"])
-        written += changed
-        print(f"{f['id']} {f['fix']['kind']:<12} {f['fix']['system']:<11} {'written' if changed else 'already set'}")
-    print(f"{written} written, {len(chosen) - written} already set")
+        fix = f["fix"]
+        status = adapters[fix["system"]].apply(fix)
+        outcomes[status] += 1
+        new = fix.get("value", fix.get("hubspot_id", fix.get("company_id")))
+        what = f"{fix['object']} {fix['id']} {fix.get('field', fix['kind'])}: {fix['expected']!r} -> {new!r}"
+        print(f"{f['id']} {fix['system']:<11} {what}  [{status}]")
+    print(", ".join(f"{n} {s}" for s, n in sorted(outcomes.items())) or "nothing to apply")
 
 
 def main() -> None:

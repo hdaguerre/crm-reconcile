@@ -181,7 +181,7 @@ class _Run:
                          f"Same {'domain' if object_ == 'companies' else 'email'}, but Salesforce does not hold the "
                          "HubSpot id yet.",
                          {"kind": "link", "system": "salesforce", "object": object_, "id": r["id"],
-                          "hubspot_id": h["id"]})
+                          "hubspot_id": h["id"], "expected": r.get("hubspot_id")})
             self.pairs[object_] = linked + matched
         company_pair = {r["id"]: h["id"] for h, r in self.pairs["companies"]}
         self.pairs["deals"] = self._pair_by_key(
@@ -215,7 +215,7 @@ class _Run:
                     self.add("field_conflict", object_, "both", [_ref("hubspot", h), _ref("salesforce", r)],
                              f"{field_} differs; {owner} owns it: {rule['why']}",
                              {"kind": "update", "system": other, "object": object_, "id": target["id"],
-                              "field": field_, "value": values[owner]}, field=field_, values=values)
+                              "field": field_, "value": values[owner], "expected": values[other]}, field=field_, values=values)
 
 
     def orphan_contacts(self) -> None:
@@ -229,7 +229,7 @@ class _Run:
                     continue
                 target = company_pair[other].get(them["company"]) if them["company"] else None
                 fix = ({"kind": "set_company", "system": system_name, "object": "contacts", "id": me["id"],
-                        "company_id": target} if target else None)
+                        "company_id": target, "expected": None} if target else None)
                 self.add("orphan_contact", "contacts", system_name, [_ref(system_name, me), _ref(other, them)],
                          f"No company in {system_name}" + (f"; {other} links it to one." if target else
                                                            " and none to copy from the other system."), fix)

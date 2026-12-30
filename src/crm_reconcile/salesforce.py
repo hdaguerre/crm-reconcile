@@ -138,8 +138,10 @@ class Salesforce:
                 out[object_].append(r)
         return System(**out)
 
-    def apply(self, fix: dict) -> bool:
-        """Writes one approved fix. Returns False, writing nothing, when Salesforce already holds the value."""
+    def apply(self, fix: dict) -> str:
+        """Writes one approved fix: "written", "already set", or "changed since diagnose" (the live value is no
+        longer the one the fix was built on, so nothing is written and a person looks again). Edits go through the
+        Duplicate Rules like any user's: if a fix would create a duplicate, Salesforce stops it."""
         object_ = fix["object"]
         if fix["kind"] == "update":
             field_, value = FIELDS[object_][fix["field"]], self._to_salesforce(fix["field"], fix["value"])
@@ -150,9 +152,12 @@ class Salesforce:
         else:
             raise ValueError(f"Salesforce fixes of kind {fix['kind']!r} are made by a person, not applied")
         path = f"/services/data/{API_VERSION}/sobjects/{SOBJECTS[object_]}/{fix['id']}"
-        current = self.http.request("GET", path, params={"fields": field_}).get(field_)
-        same = (_number(current) == _number(value)) if field_ in ("Amount", "NumberOfEmployees") else current == value
-        if same:
-            return False
-        self.http.request("PATCH", path, json={field_: value}, headers=ALLOW_DUPLICATES)
-        return True
+        live = self.http.request("GET", path, params={"fields": field_}).get(field_)
+        update = fix["kind"] == "update"
+        current, target = (self._to_neutral(fix["field"], live), fix["value"]) if update else (live, value)
+        if current == target:
+            return "already set"
+        if current != fix["expected"]:
+            return "changed since diagnose"
+        self.http.request("PATCH", path, json={field_: value})
+        return "written"

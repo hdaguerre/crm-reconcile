@@ -124,13 +124,29 @@ def test_apply_writes_a_field_fix_once_and_a_second_apply_writes_nothing(hubspot
     hs.ensure_schema()
     ids = hs.load(data, batch="b1")
     record_id = ids[object_][getattr(data, object_)[0]["seed_key"]]
-    fix = {"kind": "update", "system": "hubspot", "object": object_, "id": record_id, "field": field, "value": value}
+    seen = {r["id"]: r for r in getattr(hs.pull("b1"), object_)}[record_id][field]
+    fix = {"kind": "update", "system": "hubspot", "object": object_, "id": record_id, "field": field, "value": value,
+           "expected": seen}
     writes = len(fake.writes)
 
-    assert hs.apply(fix) is True
-    assert hs.apply(fix) is False
+    assert hs.apply(fix) == "written"
+    assert hs.apply(fix) == "already set"
     assert len(fake.writes) == writes + 1
     assert {r["id"]: r for r in getattr(hs.pull("b1"), object_)}[record_id][field] == value
+
+
+def test_apply_leaves_a_value_someone_changed_since_diagnose(hubspot):
+    fake, hs = hubspot
+    data = generate(seed=7, today=date(2027, 1, 4)).hubspot
+    hs.ensure_schema()
+    ids = hs.load(data, batch="b1")
+    record_id = ids["contacts"][data.contacts[0]["seed_key"]]
+    fix = {"kind": "update", "system": "hubspot", "object": "contacts", "id": record_id, "field": "title",
+           "value": "CFO", "expected": "the title diagnose saw, since edited"}
+    writes = len(fake.writes)
+
+    assert hs.apply(fix) == "changed since diagnose"
+    assert len(fake.writes) == writes
 
 
 def test_apply_moves_a_contact_to_the_given_company_once(hubspot):
@@ -140,11 +156,13 @@ def test_apply_moves_a_contact_to_the_given_company_once(hubspot):
     ids = hs.load(data, batch="b1")
     contact = ids["contacts"][data.contacts[0]["seed_key"]]
     other = next(i for k, i in ids["companies"].items() if k != data.contacts[0]["company"])
-    fix = {"kind": "set_company", "system": "hubspot", "object": "contacts", "id": contact, "company_id": other}
+    seen = {r["id"]: r for r in hs.pull("b1").contacts}[contact]["company"]
+    fix = {"kind": "set_company", "system": "hubspot", "object": "contacts", "id": contact, "company_id": other,
+           "expected": seen}
 
-    assert hs.apply(fix) is True
+    assert hs.apply(fix) == "written"
     writes = len(fake.writes)
-    assert hs.apply(fix) is False and len(fake.writes) == writes
+    assert hs.apply(fix) == "already set" and len(fake.writes) == writes
     assert {r["id"]: r for r in hs.pull("b1").contacts}[contact]["company"] == other
 
 

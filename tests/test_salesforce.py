@@ -133,12 +133,13 @@ def test_apply_writes_a_field_fix_once_and_a_second_apply_writes_nothing(salesfo
     fake, _, sf = salesforce
     ids = sf.load(DS.salesforce, batch="b1", hubspot_ids=HS_IDS, linked=DS.linked)
     record_id = ids[object_][getattr(DS.salesforce, object_)[0]["seed_key"]]
+    seen = {r["id"]: r for r in getattr(sf.pull("b1"), object_)}[record_id][field]
     fix = {"kind": "update", "system": "salesforce", "object": object_, "id": record_id, "field": field,
-           "value": value}
+           "value": value, "expected": seen}
     writes = len(fake.writes)
 
-    assert sf.apply(fix) is True
-    assert sf.apply(fix) is False
+    assert sf.apply(fix) == "written"
+    assert sf.apply(fix) == "already set"
     assert len(fake.writes) == writes + 1
     assert {r["id"]: r for r in getattr(sf.pull("b1"), object_)}[record_id][field] == value
 
@@ -153,10 +154,12 @@ def test_apply_links_and_moves_a_contact_once(salesforce, fix):
     fix = dict(fix, id=ids["contacts"][contact["seed_key"]])
     if fix["kind"] == "set_company":
         fix["company_id"] = next(i for k, i in ids["companies"].items() if k != contact["company"])
+    seen = {r["id"]: r for r in sf.pull("b1").contacts}[fix["id"]]
+    fix["expected"] = seen["hubspot_id" if fix["kind"] == "link" else "company"]
     writes = len(fake.writes)
 
-    assert sf.apply(fix) is True
-    assert sf.apply(fix) is False
+    assert sf.apply(fix) == "written"
+    assert sf.apply(fix) == "already set"
     assert len(fake.writes) == writes + 1
     pulled = {r["id"]: r for r in sf.pull("b1").contacts}[fix["id"]]
     assert pulled["hubspot_id" if fix["kind"] == "link" else "company"] == fix.get("hubspot_id", fix.get("company_id"))
@@ -167,3 +170,17 @@ def test_apply_refuses_fixes_a_person_must_make(salesforce, kind):
     _, _, sf = salesforce
     with pytest.raises(ValueError):
         sf.apply({"kind": kind, "system": "salesforce", "object": "companies", "id": "1"})
+
+
+def test_apply_leaves_a_changed_value_and_never_overrides_the_duplicate_rules(salesforce):
+    fake, server, sf = salesforce
+    ids = sf.load(DS.salesforce, batch="b1", hubspot_ids=HS_IDS, linked=DS.linked)
+    account = ids["companies"][DS.salesforce.companies[0]["seed_key"]]
+    fix = {"kind": "update", "system": "salesforce", "object": "companies", "id": account, "field": "phone",
+           "value": "+1 212 555 0199", "expected": "+1 999 555 0000"}
+    writes = len(fake.writes)
+    assert sf.apply(fix) == "changed since diagnose" and len(fake.writes) == writes
+
+    sf.apply(dict(fix, expected=DS.salesforce.companies[0]["phone"]))
+    patch = next(r for r in server.requests if r["method"] == "PATCH" and "/data/v62.0/sobjects/Account/" in r["path"])
+    assert "Sforce-Duplicate-Rule-Header" not in patch["headers"]
