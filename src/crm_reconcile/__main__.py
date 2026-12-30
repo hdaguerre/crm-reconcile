@@ -1,8 +1,10 @@
-"""Command line: `python -m crm_reconcile seed` loads the test data into both systems and writes the answer key."""
+"""Command line: `seed` loads the test data, `prove-rules` tests the Salesforce rules, `diagnose` writes the findings,
+`apply` writes the fixes a person approved."""
 import argparse
 import json
 import os
-from datetime import date
+from collections import Counter
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -10,11 +12,15 @@ from dotenv import load_dotenv
 from .http import Http
 from .hubspot import API as HUBSPOT_API, HubSpot
 from . import rule_proof
+from .engine import Snapshot, diagnose as run_diagnosis
+from .judge import MODEL, Judge
 from .salesforce import Salesforce
 from .seed import generate
 
 ROOT = Path(__file__).resolve().parents[2]
 ANSWER_KEY = ROOT / "data" / "answer_key.json"
+FINDINGS = ROOT / "out" / "findings.json"
+SAFE_KINDS = {"update", "link"}  # what `apply --safe` writes; merges, creates and stale deals are never applied
 
 
 def _env(name: str) -> str:
@@ -62,6 +68,62 @@ def prove_rules(args) -> None:
         raise SystemExit("a rule did not behave as expected: see the table")
 
 
+def _systems() -> tuple[HubSpot, Salesforce]:
+    mapping = json.loads((ROOT / "mapping.json").read_text())
+    hs = HubSpot(Http(HUBSPOT_API, {"Authorization": f"Bearer {_env('HUBSPOT_TOKEN')}"}), mapping)
+    return hs, Salesforce.connect(_env("SF_DOMAIN"), _env("SF_CLIENT_ID"), _env("SF_CLIENT_SECRET"), mapping)
+
+
+def diagnose(args) -> None:
+    batch = args.batch or (json.loads(ANSWER_KEY.read_text())["batch"] if ANSWER_KEY.exists() else None)
+    if not batch:
+        raise SystemExit("no batch: pass --batch or run `seed` first")
+    today = date.fromisoformat(args.today) if args.today else date.today()
+    hs, sf = _systems()
+    snap = Snapshot(hubspot=hs.pull(batch), salesforce=sf.pull(batch))
+    model = os.environ.get("JUDGE_MODEL") or MODEL
+    judge = Judge.connect(_env("OPENROUTER_API_KEY"), model, ROOT / "out" / "judge_cache.json")
+    result = run_diagnosis(snap, judge, json.loads((ROOT / "ownership.json").read_text()), today)
+    FINDINGS.parent.mkdir(exist_ok=True)
+    FINDINGS.write_text(json.dumps({
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "batch": batch,
+        "today": today.isoformat(), "records": {s: {o: len(getattr(getattr(snap, s), o)) for o in
+                                                    ("companies", "contacts", "deals")} for s in ("hubspot", "salesforce")},
+        "judge": {"model": model, "pairs": result.judge_calls} | judge.stats,
+        "findings": result.findings, "review": result.review}, indent=1) + "\n")
+    print(f"batch {batch}: {len(result.findings)} findings, {len(result.review)} for review -> "
+          f"{FINDINGS.relative_to(ROOT)}")
+    for (type_, system), n in sorted(Counter((f["type"], f["system"]) for f in result.findings).items()):
+        print(f"  {type_:<16} {system:<11} {n}")
+    print(f"judge: {result.judge_calls} pairs, {judge.stats['calls']} asked, {judge.stats['cached']} cached, "
+          f"${judge.stats['cost']:.4f}")
+
+
+def apply(args) -> None:
+    if not FINDINGS.exists():
+        raise SystemExit("no out/findings.json: run `diagnose` first")
+    findings = {f["id"]: f for f in json.loads(FINDINGS.read_text())["findings"]}
+    if args.safe:
+        chosen = [f for f in findings.values() if f["fix"] and f["fix"]["kind"] in SAFE_KINDS]
+    else:
+        unknown = [i for i in args.ids if i not in findings]
+        if unknown or not args.ids:
+            raise SystemExit(f"name fix ids from {FINDINGS.relative_to(ROOT)} or pass --safe"
+                             + (f"; not found: {unknown}" if unknown else ""))
+        chosen = [findings[i] for i in args.ids]
+        manual = [f["id"] for f in chosen if not f["fix"] or f["fix"]["kind"] not in SAFE_KINDS | {"set_company"}]
+        if manual:
+            raise SystemExit(f"{manual}: merges, creates and stale deals are made by a person, not applied")
+    hs, sf = _systems()
+    adapters = {"hubspot": hs, "salesforce": sf}
+    written = 0
+    for f in chosen:
+        changed = adapters[f["fix"]["system"]].apply(f["fix"])
+        written += changed
+        print(f"{f['id']} {f['fix']['kind']:<12} {f['fix']['system']:<11} {'written' if changed else 'already set'}")
+    print(f"{written} written, {len(chosen) - written} already set")
+
+
 def main() -> None:
     load_dotenv(ROOT / ".env")
     parser = argparse.ArgumentParser(prog="crm_reconcile")
@@ -74,6 +136,14 @@ def main() -> None:
     p.set_defaults(func=seed)
     p = sub.add_parser("prove-rules", help="try saves the Salesforce rules should stop; log to docs/proof/")
     p.set_defaults(func=prove_rules)
+    p = sub.add_parser("diagnose", help="read both systems, write out/findings.json with a fix id per finding")
+    p.add_argument("--batch", help="the tagged batch to read (default: the one in data/answer_key.json)")
+    p.add_argument("--today", help="YYYY-MM-DD for the stale-deal check (default: today)")
+    p.set_defaults(func=diagnose)
+    p = sub.add_parser("apply", help="write approved fixes: `apply F03 F07`, or `apply --safe` for field fixes + links")
+    p.add_argument("ids", nargs="*")
+    p.add_argument("--safe", action="store_true", help="every field fix and link in out/findings.json")
+    p.set_defaults(func=apply)
     args = parser.parse_args()
     args.func(args)
 

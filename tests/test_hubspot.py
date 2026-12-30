@@ -6,7 +6,7 @@ import pytest
 
 from crm_reconcile.hubspot import HubSpot
 from crm_reconcile.http import Http
-from crm_reconcile.seed import generate
+from crm_reconcile.seed import System, generate
 from fake_hubspot import FakeHubSpot
 from fake_server import FakeServer
 
@@ -84,3 +84,72 @@ def test_a_reload_removes_company_links_the_data_no_longer_has(hubspot):
     deal_links = {t for (fo, f, to, t) in fake.associations if fo == "deals" and f == ids["deals"][deal["seed_key"]]}
     assert contact_links == set()
     assert deal_links == {ids["companies"][deal["company"]]}
+
+
+def _by_seed_key(system):
+    """Pulled records in seed terms: company refs as seed keys, system ids dropped."""
+    names = {r["id"]: r["seed_key"] for r in system.companies}
+    out = {}
+    for o in ("companies", "contacts", "deals"):
+        out[o] = {}
+        for r in getattr(system, o):
+            r = {k: v for k, v in r.items() if k != "id"}
+            if o != "companies":
+                r["company"] = names.get(r["company"]) if r["company"] else None
+            out[o][r["seed_key"]] = r
+    return out
+
+
+def _expected(system):
+    return {o: {r["seed_key"]: {k: (None if v == "" else v) for k, v in r.items()} for r in getattr(system, o)}
+            for o in ("companies", "contacts", "deals")}
+
+
+def test_pull_reads_back_only_this_batch_in_neutral_terms(hubspot):
+    fake, hs = hubspot
+    data = generate(seed=7, today=date(2027, 1, 4)).hubspot
+    hs.ensure_schema()
+    hs.load(data, batch="b1")
+    hs.load(System(companies=[dict(data.companies[0], seed_key="co-old")], contacts=[], deals=[]), batch="old")
+
+    assert _by_seed_key(hs.pull("b1")) == _expected(data)
+
+
+@pytest.mark.parametrize("object_, field, value", [
+    ("companies", "industry", "finance"), ("companies", "employees", 4321), ("contacts", "title", "CFO"),
+    ("deals", "stage", "closed_won"), ("deals", "close_date", "2027-03-01"), ("deals", "amount", 91000)])
+def test_apply_writes_a_field_fix_once_and_a_second_apply_writes_nothing(hubspot, object_, field, value):
+    fake, hs = hubspot
+    data = generate(seed=7, today=date(2027, 1, 4)).hubspot
+    hs.ensure_schema()
+    ids = hs.load(data, batch="b1")
+    record_id = ids[object_][getattr(data, object_)[0]["seed_key"]]
+    fix = {"kind": "update", "system": "hubspot", "object": object_, "id": record_id, "field": field, "value": value}
+    writes = len(fake.writes)
+
+    assert hs.apply(fix) is True
+    assert hs.apply(fix) is False
+    assert len(fake.writes) == writes + 1
+    assert {r["id"]: r for r in getattr(hs.pull("b1"), object_)}[record_id][field] == value
+
+
+def test_apply_moves_a_contact_to_the_given_company_once(hubspot):
+    fake, hs = hubspot
+    data = generate(seed=7, today=date(2027, 1, 4)).hubspot
+    hs.ensure_schema()
+    ids = hs.load(data, batch="b1")
+    contact = ids["contacts"][data.contacts[0]["seed_key"]]
+    other = next(i for k, i in ids["companies"].items() if k != data.contacts[0]["company"])
+    fix = {"kind": "set_company", "system": "hubspot", "object": "contacts", "id": contact, "company_id": other}
+
+    assert hs.apply(fix) is True
+    writes = len(fake.writes)
+    assert hs.apply(fix) is False and len(fake.writes) == writes
+    assert {r["id"]: r for r in hs.pull("b1").contacts}[contact]["company"] == other
+
+
+@pytest.mark.parametrize("kind", ["merge", "create", "review_close_date", "link"])
+def test_apply_refuses_fixes_a_person_must_make(hubspot, kind):
+    _, hs = hubspot
+    with pytest.raises(ValueError):
+        hs.apply({"kind": kind, "system": "hubspot", "object": "companies", "id": "1"})

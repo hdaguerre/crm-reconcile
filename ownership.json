@@ -1,0 +1,25 @@
+{
+  "_about": "Which system owns each field both systems hold. On a conflict the engine proposes copying the owner's value to the other system. Fields not listed are not compared.",
+  "companies": {
+    "name":      {"owner": "salesforce", "why": "Sales keeps the legal account name."},
+    "phone":     {"owner": "salesforce", "why": "Account data, maintained by sales."},
+    "industry":  {"owner": "salesforce", "why": "Account data, maintained by sales; drives territory and reporting."},
+    "employees": {"owner": "salesforce", "why": "Account sizing used for segmentation in sales."},
+    "city":      {"owner": "salesforce", "why": "Billing address lives with the account."}
+  },
+  "contacts": {
+    "first_name": {"owner": "hubspot", "why": "Captured on forms; the person typed it themselves."},
+    "last_name":  {"owner": "hubspot", "why": "Captured on forms; the person typed it themselves."},
+    "title":      {"owner": "hubspot", "why": "Forms and enrichment refresh it more often than reps do."},
+    "phone":      {"owner": "hubspot", "why": "Forms and enrichment refresh it more often than reps do."}
+  },
+  "deals": {
+    "name":       {"owner": "salesforce", "why": "The opportunity is run in Salesforce."},
+    "amount":     {"owner": "salesforce", "why": "Forecast and commission are computed from it."},
+    "stage":      {"owner": "salesforce", "why": "Reps move stages in Salesforce; it drives the forecast."},
+    "close_date": {"owner": "salesforce", "why": "Forecast timing; reps own it."}
+  },
+  "hubspot_only": {
+    "lifecycle": "Marketing owns the funnel stage; Salesforce does not hold it, so it is never compared."
+  }
+}

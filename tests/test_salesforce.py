@@ -84,3 +84,86 @@ def test_a_reload_clears_the_hubspot_id_of_records_no_longer_linked(salesforce):
     fewer = {o: keys - {key} for o, keys in DS.linked.items()}
     sf.load(DS.salesforce, batch="b1", hubspot_ids=HS_IDS, linked=fewer)
     assert fake.records["Account"][key].get("HubSpot_Id__c") is None
+
+
+def _by_seed_key(system):
+    names = {r["id"]: r["seed_key"] for r in system.companies}
+    out = {}
+    for o in ("companies", "contacts", "deals"):
+        out[o] = {}
+        for r in getattr(system, o):
+            r = {k: v for k, v in r.items() if k != "id"}
+            if o != "companies":
+                r["company"] = names.get(r["company"]) if r["company"] else None
+            out[o][r["seed_key"]] = r
+    return out
+
+
+def _expected(system, linked):
+    out = {o: {} for o in ("companies", "contacts", "deals")}
+    for o in out:
+        for r in getattr(system, o):
+            r = {k: (None if v == "" else v) for k, v in r.items() if k != "lifecycle"}  # HubSpot-only field
+            if o == "companies":
+                r["domain"] = f"https://www.{r['domain']}" if r["domain"] else None  # the raw Website
+            if o != "deals":
+                r["hubspot_id"] = HS_IDS[o][r["seed_key"]] if r["seed_key"] in linked[o] else None
+            out[o][r["seed_key"]] = r
+    return out
+
+
+def test_pull_reads_back_only_this_batch_in_neutral_terms(salesforce):
+    fake, _, sf = salesforce
+    sf.load(DS.salesforce, batch="b1", hubspot_ids=HS_IDS, linked=DS.linked)
+    fake.records["Account"]["co-old"] = {"Id": "001OLD", "CRM_Reconcile_Batch__c": "old", "Name": "Old Co"}
+
+    assert _by_seed_key(sf.pull("b1")) == _expected(DS.salesforce, DS.linked)
+
+
+def test_pull_refuses_a_batch_name_that_could_change_the_query(salesforce):
+    _, _, sf = salesforce
+    with pytest.raises(ValueError):
+        sf.pull("b1' OR Name != '")
+
+
+@pytest.mark.parametrize("object_, field, value", [
+    ("companies", "phone", "+1 212 555 0199"), ("companies", "industry", "finance"), ("contacts", "title", "CFO"),
+    ("deals", "stage", "closed_won"), ("deals", "amount", 91000)])
+def test_apply_writes_a_field_fix_once_and_a_second_apply_writes_nothing(salesforce, object_, field, value):
+    fake, _, sf = salesforce
+    ids = sf.load(DS.salesforce, batch="b1", hubspot_ids=HS_IDS, linked=DS.linked)
+    record_id = ids[object_][getattr(DS.salesforce, object_)[0]["seed_key"]]
+    fix = {"kind": "update", "system": "salesforce", "object": object_, "id": record_id, "field": field,
+           "value": value}
+    writes = len(fake.writes)
+
+    assert sf.apply(fix) is True
+    assert sf.apply(fix) is False
+    assert len(fake.writes) == writes + 1
+    assert {r["id"]: r for r in getattr(sf.pull("b1"), object_)}[record_id][field] == value
+
+
+@pytest.mark.parametrize("fix", [
+    {"kind": "link", "system": "salesforce", "object": "contacts", "hubspot_id": "hs-new"},
+    {"kind": "set_company", "system": "salesforce", "object": "contacts", "company_id": "OTHER"}])
+def test_apply_links_and_moves_a_contact_once(salesforce, fix):
+    fake, _, sf = salesforce
+    ids = sf.load(DS.salesforce, batch="b1", hubspot_ids=HS_IDS, linked=DS.linked)
+    contact = DS.salesforce.contacts[0]
+    fix = dict(fix, id=ids["contacts"][contact["seed_key"]])
+    if fix["kind"] == "set_company":
+        fix["company_id"] = next(i for k, i in ids["companies"].items() if k != contact["company"])
+    writes = len(fake.writes)
+
+    assert sf.apply(fix) is True
+    assert sf.apply(fix) is False
+    assert len(fake.writes) == writes + 1
+    pulled = {r["id"]: r for r in sf.pull("b1").contacts}[fix["id"]]
+    assert pulled["hubspot_id" if fix["kind"] == "link" else "company"] == fix.get("hubspot_id", fix.get("company_id"))
+
+
+@pytest.mark.parametrize("kind", ["merge", "create", "review_close_date"])
+def test_apply_refuses_fixes_a_person_must_make(salesforce, kind):
+    _, _, sf = salesforce
+    with pytest.raises(ValueError):
+        sf.apply({"kind": kind, "system": "salesforce", "object": "companies", "id": "1"})

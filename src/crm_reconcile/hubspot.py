@@ -1,6 +1,7 @@
-"""The only module that writes test data to HubSpot: schema, batch upserts by seed key, associations.
+"""The only module that talks to HubSpot: schema, batch upserts by seed key, associations, pull and apply.
 
 Reruns are safe: every record is upserted by its unique seed key, and default associations are idempotent.
+Pull reads only records tagged with the given batch. Apply reads the current value first and writes only a change.
 """
 from .http import Http
 from .seed import System
@@ -10,6 +11,21 @@ BATCH, SEED = "crm_reconcile_batch", "crm_reconcile_seed_key"
 OBJECTS = ("companies", "contacts", "deals")
 GROUPS = {"companies": "companyinformation", "contacts": "contactinformation", "deals": "dealinformation"}
 CHUNK = 100  # HubSpot batch limit
+SEARCH_PAGE, SEARCH_CAP = 200, 10_000  # search returns at most 200 per page and pages no further than 10,000
+PROPS = {  # neutral field -> HubSpot property
+    "companies": {"name": "name", "domain": "domain", "phone": "phone", "city": "city", "industry": "industry",
+                  "employees": "numberofemployees"},
+    "contacts": {"first_name": "firstname", "last_name": "lastname", "email": "email", "title": "jobtitle",
+                 "phone": "phone", "lifecycle": "lifecyclestage"},
+    "deals": {"name": "dealname", "amount": "amount", "stage": "dealstage", "close_date": "closedate"},
+}
+
+
+def _number(value: str | None) -> int | float | None:
+    if value in (None, ""):
+        return None
+    n = float(value)
+    return int(n) if n.is_integer() else n
 
 
 def _chunks(items: list, size: int = CHUNK):
@@ -77,8 +93,10 @@ class HubSpot:
             self._converge_links(object_, want)
         return ids
 
-    def _converge_links(self, object_: str, want: dict[str, str | None]) -> None:
-        """Makes each record's company links exactly `want`: adds the missing link, archives any other."""
+    def _converge_links(self, object_: str, want: dict[str, str | None]) -> int:
+        """Makes each record's company links exactly `want`: adds the missing link, archives any other.
+
+        Returns how many links it changed."""
         have: dict[str, set[str]] = {}
         for chunk in _chunks(list(want)):
             found = self.http.request("POST", f"/crm/v4/associations/{object_}/companies/batch/read",
@@ -92,6 +110,86 @@ class HubSpot:
         for chunk in _chunks(missing):
             self.http.request("POST", f"/crm/v4/associations/{object_}/companies/batch/associate/default",
                               json={"inputs": chunk})
+        return sum(len(e["to"]) for e in extra) + len(missing)
+
+    def _links(self, object_: str, ids: list[str]) -> dict[str, str]:
+        """Record id -> its company id (the lowest, when HubSpot holds more than one)."""
+        out = {}
+        for chunk in _chunks(ids):
+            found = self.http.request("POST", f"/crm/v4/associations/{object_}/companies/batch/read",
+                                      json={"inputs": [{"id": i} for i in chunk]})["results"]
+            out.update({r["from"]["id"]: min((str(t["toObjectId"]) for t in r["to"]), key=int)
+                        for r in found if r["to"]})
+        return out
+
+    def _search(self, object_: str, batch: str) -> list[dict]:
+        out, after = [], None
+        while True:
+            body = {"filterGroups": [{"filters": [{"propertyName": BATCH, "operator": "EQ", "value": batch}]}],
+                    "properties": [*PROPS[object_].values(), SEED], "limit": SEARCH_PAGE,
+                    "sorts": [{"propertyName": "hs_object_id", "direction": "ASCENDING"}]}
+            if after:
+                body["after"] = after
+            page = self.http.request("POST", f"/crm/v3/objects/{object_}/search", json=body)
+            out += page["results"]
+            after = (page.get("paging") or {}).get("next", {}).get("after")
+            if not after:
+                return out
+            if int(after) >= SEARCH_CAP:
+                raise RuntimeError(f"HubSpot {object_}: batch {batch!r} has over {SEARCH_CAP} records, more than "
+                                   "search can page through")
+
+    def _to_neutral(self, object_: str, field_: str, value: str | None, stages: dict[str, str]):
+        if value in (None, ""):
+            return None
+        if field_ == "industry":
+            return next((k for k, m in self.mapping["industry"].items() if m["hubspot"] == value), value)
+        if field_ == "stage":
+            return next((k for k, i in stages.items() if i == value), value)
+        if field_ in ("employees", "amount"):
+            return _number(value)
+        if field_ == "close_date":
+            return value[:10]
+        return value
+
+    def _to_hubspot(self, field_: str, value, stages: dict[str, str]):
+        if field_ == "industry":
+            return self.mapping["industry"][value]["hubspot"]
+        if field_ == "stage":
+            return stages[value]
+        if field_ == "close_date":
+            return f"{value}T12:00:00Z"
+        return value
+
+    def pull(self, batch: str) -> System:
+        """Every record tagged with `batch`, in neutral terms; contacts and deals carry their company's HubSpot id."""
+        _, stages = self._stage_ids()
+        out = {}
+        for object_ in OBJECTS:
+            out[object_] = [{"id": r["id"], "seed_key": r["properties"].get(SEED)}
+                            | {f: self._to_neutral(object_, f, r["properties"].get(p), stages)
+                               for f, p in PROPS[object_].items()}
+                            for r in self._search(object_, batch)]
+        for object_ in ("contacts", "deals"):
+            links = self._links(object_, [r["id"] for r in out[object_]])
+            for r in out[object_]:
+                r["company"] = links.get(r["id"])
+        return System(**out)
+
+    def apply(self, fix: dict) -> bool:
+        """Writes one approved fix. Returns False, writing nothing, when HubSpot already holds the value."""
+        if fix["kind"] == "set_company" and fix["object"] == "contacts":
+            return self._converge_links("contacts", {fix["id"]: fix["company_id"]}) > 0
+        if fix["kind"] != "update":
+            raise ValueError(f"HubSpot fixes of kind {fix['kind']!r} are made by a person, not applied")
+        object_, field_ = fix["object"], fix["field"]
+        prop, path = PROPS[object_][field_], f"/crm/v3/objects/{object_}/{fix['id']}"
+        _, stages = self._stage_ids()
+        current = self.http.request("GET", path, params={"properties": prop})["properties"].get(prop)
+        if self._to_neutral(object_, field_, current, stages) == fix["value"]:
+            return False
+        self.http.request("PATCH", path, json={"properties": {prop: self._to_hubspot(field_, fix["value"], stages)}})
+        return True
 
     def _ids(self, object_: str, keys: list[str]) -> dict[str, str]:
         out = {}
