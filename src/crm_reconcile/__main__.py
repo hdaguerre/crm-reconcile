@@ -1,5 +1,5 @@
 """Command line: `seed` loads the test data, `prove-rules` tests the Salesforce rules, `diagnose` writes the findings,
-`apply` writes the fixes a person approved."""
+`apply` writes the fixes a person approved, `score` measures the findings against the answer key."""
 import argparse
 import json
 import os
@@ -14,6 +14,7 @@ from .hubspot import API as HUBSPOT_API, HubSpot
 from . import rule_proof
 from .engine import Snapshot, diagnose as run_diagnosis
 from .judge import MODEL, Judge
+from . import score as scoring
 from .salesforce import Salesforce
 from .seed import generate
 
@@ -128,6 +129,20 @@ def apply(args) -> None:
     print(", ".join(f"{n} {s}" for s, n in sorted(outcomes.items())) or "nothing to apply")
 
 
+def score(args) -> None:
+    if not (FINDINGS.exists() and ANSWER_KEY.exists()):
+        raise SystemExit("need out/findings.json and data/answer_key.json: run `seed` and `diagnose` first")
+    findings, key = json.loads(FINDINGS.read_text()), json.loads(ANSWER_KEY.read_text())
+    if findings["batch"] != key["batch"]:
+        raise SystemExit(f"findings are for batch {findings['batch']!r}, the answer key for {key['batch']!r}")
+    result = scoring.score(findings, key)
+    (ROOT / "out" / "score.json").write_text(json.dumps(result, indent=1) + "\n")
+    out = ROOT / "docs" / "proof" / "score.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(scoring.report(result, findings["batch"], findings["generated_at"]))
+    print(out.read_text())
+
+
 def main() -> None:
     load_dotenv(ROOT / ".env")
     parser = argparse.ArgumentParser(prog="crm_reconcile")
@@ -148,6 +163,8 @@ def main() -> None:
     p.add_argument("ids", nargs="*")
     p.add_argument("--safe", action="store_true", help="every field fix and link in out/findings.json")
     p.set_defaults(func=apply)
+    p = sub.add_parser("score", help="measure out/findings.json against the answer key; write docs/proof/score.md")
+    p.set_defaults(func=score)
     args = parser.parse_args()
     args.func(args)
 
