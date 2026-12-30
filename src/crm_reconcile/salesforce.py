@@ -33,7 +33,9 @@ class Salesforce:
         return cls(Http(t["instance_url"], {"Authorization": f"Bearer {t['access_token']}"}), mapping)
 
     def _account_ref(self, company: str | None) -> dict:
-        return {"Account": {"attributes": {"type": "Account"}, SEED: company}} if company else {}
+        if not company:  # explicit null: a reload must detach a contact whose company is gone
+            return {"AccountId": None}
+        return {"Account": {"attributes": {"type": "Account"}, SEED: company}}
 
     def _fields(self, type_: str, r: dict) -> dict:
         if type_ == "Account":
@@ -59,8 +61,8 @@ class Salesforce:
             for i in range(0, len(records), CHUNK):
                 chunk = records[i:i + CHUNK]
                 body = [{"attributes": {"type": type_}, SEED: r["seed_key"], BATCH: batch} | self._fields(type_, r)
-                        | ({HUBSPOT_ID: hubspot_ids[object_][r["seed_key"]]}
-                           if r["seed_key"] in linked.get(object_, ()) else {})
+                        | ({HUBSPOT_ID: hubspot_ids[object_][r["seed_key"]]
+                            if r["seed_key"] in linked.get(object_, ()) else None} if type_ != "Opportunity" else {})
                         for r in chunk]
                 results = self.http.request("PATCH", f"/services/data/{API_VERSION}/composite/sobjects/{type_}/{SEED}",
                                             json={"allOrNone": False, "records": body}, headers=ALLOW_DUPLICATES)

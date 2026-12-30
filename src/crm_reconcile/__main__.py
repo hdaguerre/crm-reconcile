@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 
 from .http import Http
 from .hubspot import API as HUBSPOT_API, HubSpot
+from . import rule_proof
 from .salesforce import Salesforce
 from .seed import generate
 
@@ -47,6 +48,20 @@ def seed(args) -> None:
     print("Salesforce:", {o: len(v) for o, v in sf_ids.items()})
 
 
+def prove_rules(args) -> None:
+    if not ANSWER_KEY.exists():
+        raise SystemExit("no data/answer_key.json: run `seed` first")
+    from datetime import datetime, timezone
+    sf = Salesforce.connect(_env("SF_DOMAIN"), _env("SF_CLIENT_ID"), _env("SF_CLIENT_SECRET"), {})
+    results = rule_proof.run(sf.http, rule_proof.attempts_for(sf.http, json.loads(ANSWER_KEY.read_text())))
+    out = ROOT / "docs" / "proof" / "salesforce-rules.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(rule_proof.report(results, when=datetime.now(timezone.utc).isoformat(timespec="seconds")))
+    print(out.read_text())
+    if any(r["as_expected"] is False for r in results):
+        raise SystemExit("a rule did not behave as expected: see the table")
+
+
 def main() -> None:
     load_dotenv(ROOT / ".env")
     parser = argparse.ArgumentParser(prog="crm_reconcile")
@@ -57,6 +72,8 @@ def main() -> None:
     p.add_argument("--batch", default="seed-v1", help="tag stamped on every record; the engine reads only this batch")
     p.add_argument("--dry-run", action="store_true", help="write the answer key only, touch no system")
     p.set_defaults(func=seed)
+    p = sub.add_parser("prove-rules", help="try saves the Salesforce rules should stop; log to docs/proof/")
+    p.set_defaults(func=prove_rules)
     args = parser.parse_args()
     args.func(args)
 

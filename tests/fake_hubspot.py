@@ -26,6 +26,19 @@ class FakeHubSpot:
         if m := re.fullmatch(r"/crm/v3/objects/(\w+)/batch/read", path):
             found = [self.records[m[1]][i["id"]] for i in body["inputs"] if i["id"] in self.records[m[1]]]
             return 200, {}, {"results": [{"id": r["id"], "properties": {SEED: r["properties"][SEED]}} for r in found]}
+        if m := re.fullmatch(r"/crm/v4/associations/(\w+)/(\w+)/batch/read", path):
+            results = []
+            for i in body["inputs"]:
+                to = [{"toObjectId": t} for (fo, f, to_, t) in sorted(self.associations)
+                      if (fo, f, to_) == (m[1], i["id"], m[2])]
+                if to:
+                    results.append({"from": {"id": i["id"]}, "to": to})
+            return 200, {}, {"results": results}
+        if m := re.fullmatch(r"/crm/v4/associations/(\w+)/(\w+)/batch/archive", path):
+            for i in body["inputs"]:
+                for t in i["to"]:
+                    self.associations.discard((m[1], i["from"]["id"], m[2], t["id"]))
+            return 204, {}, None
         if m := re.fullmatch(r"/crm/v4/associations/(\w+)/(\w+)/batch/associate/default", path):
             for i in body["inputs"]:
                 self.associations.add((m[1], i["from"]["id"], m[2], i["to"]["id"]))

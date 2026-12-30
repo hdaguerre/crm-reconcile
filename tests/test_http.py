@@ -59,3 +59,12 @@ def test_an_empty_success_body_returns_none(serve):
     server = serve(queue((204, {}, None)))
     http, _ = client(server)
     assert http.request("DELETE", "/x") is None
+
+
+def test_a_client_error_keeps_the_full_body_parsed(serve):
+    detail = [{"errorCode": "DUPLICATES_DETECTED", "message": "x" * 900}]
+    server = serve(queue((400, {}, detail)))
+    http, _ = client(server)
+    with pytest.raises(HttpError) as e:
+        http.request("POST", "/x", json={})
+    assert e.value.body == detail

@@ -1,7 +1,7 @@
 {
  "seed": 7,
  "today": "2026-12-30",
- "batch": "seed-v1",
+ "batch": "seed-v2",
  "issues": [
   {
    "id": "I01",
@@ -9,8 +9,8 @@
    "system": "hubspot",
    "object": "companies",
    "seed_keys": [
-    "co-132",
-    "co-132-dup"
+    "co-128",
+    "co-128-dup"
    ],
    "note": "Second company record: same domain, name variant.",
    "fuzzy": false
@@ -21,8 +21,8 @@
    "system": "hubspot",
    "object": "companies",
    "seed_keys": [
-    "co-008",
-    "co-008-dup"
+    "co-155",
+    "co-155-dup"
    ],
    "note": "Second company record: same domain, name variant.",
    "fuzzy": false
@@ -33,8 +33,8 @@
    "system": "hubspot",
    "object": "companies",
    "seed_keys": [
-    "co-122",
-    "co-122-dup"
+    "co-190",
+    "co-190-dup"
    ],
    "note": "Second company record: no domain, name variant.",
    "fuzzy": true
@@ -45,8 +45,8 @@
    "system": "hubspot",
    "object": "companies",
    "seed_keys": [
-    "co-084",
-    "co-084-dup"
+    "co-200",
+    "co-200-dup"
    ],
    "note": "Second company record: no domain, name variant.",
    "fuzzy": true
@@ -57,8 +57,8 @@
    "system": "hubspot",
    "object": "contacts",
    "seed_keys": [
-    "ct-350",
-    "ct-350-dup"
+    "ct-432",
+    "ct-432-dup"
    ],
    "note": "Second contact record: same person, alias email.",
    "fuzzy": false
@@ -69,8 +69,8 @@
    "system": "salesforce",
    "object": "companies",
    "seed_keys": [
-    "co-179",
-    "co-179-dup"
+    "co-173",
+    "co-173-dup"
    ],
    "note": "Second company record: same domain, name variant.",
    "fuzzy": false
@@ -81,8 +81,8 @@
    "system": "salesforce",
    "object": "companies",
    "seed_keys": [
-    "co-110",
-    "co-110-dup"
+    "co-175",
+    "co-175-dup"
    ],
    "note": "Second company record: same domain, name variant.",
    "fuzzy": false
@@ -93,8 +93,8 @@
    "system": "salesforce",
    "object": "companies",
    "seed_keys": [
-    "co-061",
-    "co-061-dup"
+    "co-064",
+    "co-064-dup"
    ],
    "note": "Second company record: no domain, name variant.",
    "fuzzy": true
@@ -105,8 +105,8 @@
    "system": "salesforce",
    "object": "companies",
    "seed_keys": [
-    "co-068",
-    "co-068-dup"
+    "co-121",
+    "co-121-dup"
    ],
    "note": "Second company record: no domain, name variant.",
    "fuzzy": true
@@ -117,8 +117,8 @@
    "system": "salesforce",
    "object": "contacts",
    "seed_keys": [
-    "ct-335",
-    "ct-335-dup"
+    "ct-304",
+    "ct-304-dup"
    ],
    "note": "Second contact record: same email, different case.",
    "fuzzy": false
@@ -209,9 +209,9 @@
    "system": "both",
    "object": "deals",
    "seed_keys": [
-    "dl-038"
+    "dl-134"
    ],
-   "note": "amount differs: Salesforce was edited and the sync did not carry it.",
+   "note": "amount differs: HubSpot was edited and the sync did not carry it.",
    "field": "amount"
   },
   {
@@ -220,9 +220,9 @@
    "system": "both",
    "object": "deals",
    "seed_keys": [
-    "dl-070"
+    "dl-079"
    ],
-   "note": "amount differs: Salesforce was edited and the sync did not carry it.",
+   "note": "amount differs: HubSpot was edited and the sync did not carry it.",
    "field": "amount"
   },
   {
@@ -231,7 +231,7 @@
    "system": "both",
    "object": "deals",
    "seed_keys": [
-    "dl-071"
+    "dl-124"
    ],
    "note": "stage differs: Salesforce was edited and the sync did not carry it.",
    "field": "stage"
@@ -242,9 +242,9 @@
    "system": "both",
    "object": "deals",
    "seed_keys": [
-    "dl-073"
+    "dl-142"
    ],
-   "note": "stage differs: Salesforce was edited and the sync did not carry it.",
+   "note": "stage differs: HubSpot was edited and the sync did not carry it.",
    "field": "stage"
   },
   {
@@ -253,7 +253,7 @@
    "system": "both",
    "object": "deals",
    "seed_keys": [
-    "dl-039"
+    "dl-095"
    ],
    "note": "close_date differs: HubSpot was edited and the sync did not carry it.",
    "field": "close_date"
@@ -264,9 +264,9 @@
    "system": "both",
    "object": "deals",
    "seed_keys": [
-    "dl-079"
+    "dl-102"
    ],
-   "note": "close_date differs: HubSpot was edited and the sync did not carry it.",
+   "note": "close_date differs: Salesforce was edited and the sync did not carry it.",
    "field": "close_date"
   },
   {
@@ -275,7 +275,7 @@
    "system": "both",
    "object": "companies",
    "seed_keys": [
-    "co-172"
+    "co-140"
    ],
    "note": "phone differs: HubSpot was edited and the sync did not carry it.",
    "field": "phone"
@@ -286,9 +286,9 @@
    "system": "both",
    "object": "companies",
    "seed_keys": [
-    "co-064"
+    "co-004"
    ],
-   "note": "industry differs: Salesforce was edited and the sync did not carry it.",
+   "note": "industry differs: HubSpot was edited and the sync did not carry it.",
    "field": "industry"
   },
   {
@@ -297,7 +297,7 @@
    "system": "both",
    "object": "contacts",
    "seed_keys": [
-    "ct-356"
+    "ct-062"
    ],
    "note": "title differs: HubSpot was edited and the sync did not carry it.",
    "field": "title"
@@ -308,9 +308,9 @@
    "system": "both",
    "object": "contacts",
    "seed_keys": [
-    "ct-143"
+    "ct-170"
    ],
-   "note": "phone differs: HubSpot was edited and the sync did not carry it.",
+   "note": "phone differs: Salesforce was edited and the sync did not carry it.",
    "field": "phone"
   },
   {
@@ -319,7 +319,7 @@
    "system": "hubspot",
    "object": "contacts",
    "seed_keys": [
-    "ct-122"
+    "ct-394"
    ],
    "note": "Contact has no company here; the other system still links it."
   },
@@ -329,7 +329,7 @@
    "system": "hubspot",
    "object": "contacts",
    "seed_keys": [
-    "ct-338"
+    "ct-234"
    ],
    "note": "Contact has no company here; the other system still links it."
   },
@@ -339,7 +339,7 @@
    "system": "hubspot",
    "object": "contacts",
    "seed_keys": [
-    "ct-027"
+    "ct-548"
    ],
    "note": "Contact has no company here; the other system still links it."
   },
@@ -349,7 +349,7 @@
    "system": "salesforce",
    "object": "contacts",
    "seed_keys": [
-    "ct-028"
+    "ct-338"
    ],
    "note": "Contact has no company here; the other system still links it."
   },
@@ -359,7 +359,7 @@
    "system": "salesforce",
    "object": "contacts",
    "seed_keys": [
-    "ct-237"
+    "ct-147"
    ],
    "note": "Contact has no company here; the other system still links it."
   },
@@ -369,7 +369,7 @@
    "system": "salesforce",
    "object": "contacts",
    "seed_keys": [
-    "ct-388"
+    "ct-105"
    ],
    "note": "Contact has no company here; the other system still links it."
   },
@@ -379,7 +379,7 @@
    "system": "both",
    "object": "deals",
    "seed_keys": [
-    "dl-014"
+    "dl-059"
    ],
    "note": "Open deal whose close date has passed: nobody updated or closed it."
   },
@@ -389,7 +389,7 @@
    "system": "both",
    "object": "deals",
    "seed_keys": [
-    "dl-013"
+    "dl-113"
    ],
    "note": "Open deal whose close date has passed: nobody updated or closed it."
   },
@@ -399,7 +399,7 @@
    "system": "both",
    "object": "deals",
    "seed_keys": [
-    "dl-142"
+    "dl-077"
    ],
    "note": "Open deal whose close date has passed: nobody updated or closed it."
   },
@@ -409,7 +409,7 @@
    "system": "both",
    "object": "deals",
    "seed_keys": [
-    "dl-036"
+    "dl-098"
    ],
    "note": "Open deal whose close date has passed: nobody updated or closed it."
   },
@@ -419,7 +419,7 @@
    "system": "both",
    "object": "deals",
    "seed_keys": [
-    "dl-129"
+    "dl-131"
    ],
    "note": "Open deal whose close date has passed: nobody updated or closed it."
   },
@@ -429,7 +429,7 @@
    "system": "both",
    "object": "deals",
    "seed_keys": [
-    "dl-064"
+    "dl-082"
    ],
    "note": "Open deal whose close date has passed: nobody updated or closed it."
   }
@@ -440,7 +440,7 @@
    "kind": "similar_company_name",
    "object": "companies",
    "seed_keys": [
-    "co-102",
+    "co-141",
     "co-d1"
    ],
    "note": "Similar name, different domain: two different companies."
@@ -450,7 +450,7 @@
    "kind": "similar_company_name",
    "object": "companies",
    "seed_keys": [
-    "co-171",
+    "co-015",
     "co-d2"
    ],
    "note": "Similar name, different domain: two different companies."
@@ -460,7 +460,7 @@
    "kind": "similar_company_name",
    "object": "companies",
    "seed_keys": [
-    "co-094",
+    "co-148",
     "co-d3"
    ],
    "note": "Similar name, different domain: two different companies."
@@ -470,7 +470,7 @@
    "kind": "same_contact_name",
    "object": "contacts",
    "seed_keys": [
-    "ct-370",
+    "ct-345",
     "ct-d1"
    ],
    "note": "Same name, different email and company: two different people."
@@ -480,7 +480,7 @@
    "kind": "same_contact_name",
    "object": "contacts",
    "seed_keys": [
-    "ct-542",
+    "ct-140",
     "ct-d2"
    ],
    "note": "Same name, different email and company: two different people."
@@ -490,7 +490,7 @@
    "kind": "phone_format",
    "object": "companies",
    "seed_keys": [
-    "co-115"
+    "co-012"
    ],
    "note": "Same phone number, written differently."
   },
@@ -499,7 +499,7 @@
    "kind": "phone_format",
    "object": "companies",
    "seed_keys": [
-    "co-004"
+    "co-159"
    ],
    "note": "Same phone number, written differently."
   },
@@ -508,7 +508,7 @@
    "kind": "email_case",
    "object": "contacts",
    "seed_keys": [
-    "ct-238"
+    "ct-127"
    ],
    "note": "Same email, different letter case."
   }

@@ -6,9 +6,9 @@ import requests
 
 
 class HttpError(RuntimeError):
-    def __init__(self, message: str, status: int | None = None):
+    def __init__(self, message: str, status: int | None = None, body=None):
         super().__init__(message)
-        self.status = status
+        self.status, self.body = status, body  # body: the parsed JSON error, whole
 
 
 class Http:
@@ -40,6 +40,10 @@ class Http:
                 self._wait(float(retry_after) if retry_after else min(60.0, 2.0 ** attempt))
                 continue
             if r.status_code >= 400:
-                raise HttpError(f"{method} {path} -> {r.status_code}: {r.text[:500]}", r.status_code)
+                try:
+                    body = r.json()
+                except ValueError:
+                    body = r.text
+                raise HttpError(f"{method} {path} -> {r.status_code}: {r.text[:500]}", r.status_code, body)
             return r.json() if r.content else None
         raise HttpError(f"{method} {path}: gave up after {self.max_tries} tries")

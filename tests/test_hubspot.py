@@ -66,3 +66,21 @@ def test_a_stage_label_missing_from_the_portal_fails_before_writing_anything(hub
     with pytest.raises(ValueError, match="Initial outreach"):
         hs.load(generate(seed=7, today=date(2027, 1, 4)).hubspot, batch="b1")
     assert fake.created == 0
+
+
+def test_a_reload_removes_company_links_the_data_no_longer_has(hubspot):
+    import copy
+    fake, hs = hubspot
+    data = generate(seed=7, today=date(2027, 1, 4)).hubspot
+    hs.ensure_schema()
+    hs.load(data, batch="b1")
+    changed = copy.deepcopy(data)
+    contact = next(c for c in changed.contacts if c["company"])
+    deal = changed.deals[0]
+    contact["company"] = None
+    deal["company"] = next(c["seed_key"] for c in changed.companies if c["seed_key"] != deal["company"])
+    ids = hs.load(changed, batch="b1")
+    contact_links = {t for (fo, f, to, t) in fake.associations if fo == "contacts" and f == ids["contacts"][contact["seed_key"]]}
+    deal_links = {t for (fo, f, to, t) in fake.associations if fo == "deals" and f == ids["deals"][deal["seed_key"]]}
+    assert contact_links == set()
+    assert deal_links == {ids["companies"][deal["company"]]}

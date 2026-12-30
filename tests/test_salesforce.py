@@ -64,3 +64,23 @@ def test_a_rejected_record_stops_the_load_and_names_the_record_and_reason(salesf
     fake.reject.add(DS.salesforce.contacts[5]["seed_key"])
     with pytest.raises(RuntimeError, match=rf"{DS.salesforce.contacts[5]['seed_key']}.*rejected by fake"):
         sf.load(DS.salesforce, batch="b1", hubspot_ids=HS_IDS, linked=DS.linked)
+
+
+def test_a_reload_detaches_a_contact_whose_company_is_gone(salesforce):
+    import copy
+    fake, _, sf = salesforce
+    sf.load(DS.salesforce, batch="b1", hubspot_ids=HS_IDS, linked=DS.linked)
+    changed = copy.deepcopy(DS.salesforce)
+    contact = next(c for c in changed.contacts if c["company"])
+    contact["company"] = None
+    sf.load(changed, batch="b1", hubspot_ids=HS_IDS, linked=DS.linked)
+    assert fake.records["Contact"][contact["seed_key"]].get("AccountId") is None
+
+
+def test_a_reload_clears_the_hubspot_id_of_records_no_longer_linked(salesforce):
+    fake, _, sf = salesforce
+    sf.load(DS.salesforce, batch="b1", hubspot_ids=HS_IDS, linked=DS.linked)
+    key = sorted(DS.linked["companies"])[0]
+    fewer = {o: keys - {key} for o, keys in DS.linked.items()}
+    sf.load(DS.salesforce, batch="b1", hubspot_ids=HS_IDS, linked=fewer)
+    assert fake.records["Account"][key].get("HubSpot_Id__c") is None

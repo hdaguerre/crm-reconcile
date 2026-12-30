@@ -6,17 +6,17 @@ domains sit under example.com (reserved) and phones in the 555-01xx range (reser
 """
 import copy
 import random
+from difflib import SequenceMatcher
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 N_COMPANIES, N_CONTACTS, N_DEALS = 200, 600, 150
 LINK_RATE = 0.8  # share of records in both systems that the drifted sync had already linked
 
-_PREFIXES = ["Blue", "North", "Silver", "Cedar", "Bright", "Harbor", "Iron", "Maple", "Summit", "River", "Stone",
-             "Clear", "Pine", "Granite", "Copper", "Falcon", "Willow", "Aspen", "Coral", "Beacon", "Orchid", "Atlas",
-             "Juniper", "Lumen", "Meridian", "Quarry", "Sable", "Tidal", "Vista", "Zephyr"]
-_STEMS = ["field", "wave", "gate", "line", "path", "point", "ridge", "stack", "works", "loop", "forge", "mark",
-          "bridge", "crest", "dale", "light", "port", "shore", "vale", "wind"]
+_HEADS = ["Ar", "Bel", "Cor", "Dra", "El", "Fen", "Gal", "Hal", "Is", "Jor", "Kel", "Lum", "Mar", "Nor", "Ol",
+          "Pra", "Quil", "Ros", "Sel", "Tor", "Ul", "Ver", "Wyn", "Xan", "Yor", "Zel", "Cal", "Dun", "Eph", "Thal"]
+_TAILS = ["avia", "brook", "dex", "eon", "ford", "gard", "hurst", "ix", "kova", "lan", "mont", "nara", "ova", "pine",
+          "quist", "rion", "sett", "tera", "vane", "wick", "yara", "zon", "cliff", "ora", "ventis"]
 _KINDS = ["Analytics", "Labs", "Software", "Health", "Logistics", "Systems", "Robotics", "Capital", "Retail",
           "Networks", "Energy", "Learning", "Security", "Foods", "Media"]
 INDUSTRIES = {"Analytics": "technology", "Labs": "technology", "Software": "technology", "Health": "healthcare",
@@ -24,10 +24,14 @@ INDUSTRIES = {"Analytics": "technology", "Labs": "technology", "Software": "tech
               "Capital": "finance", "Retail": "retail", "Networks": "telecommunications", "Energy": "energy",
               "Learning": "education", "Security": "technology", "Foods": "food", "Media": "media"}
 _FIRST = ["Ana", "Ben", "Carla", "Dev", "Elena", "Femi", "Grace", "Hugo", "Ines", "Jon", "Kenji", "Lena", "Marco",
-          "Nadia", "Omar", "Priya", "Quinn", "Rosa", "Sam", "Tara", "Umar", "Vera", "Wes", "Ximena", "Yusuf", "Zoe"]
+          "Nadia", "Omar", "Priya", "Quinn", "Rosa", "Sam", "Tara", "Umar", "Vera", "Wes", "Ximena", "Yusuf", "Zoe",
+          "Aiko", "Bruno", "Chloe", "Dario", "Esme", "Felix", "Gita", "Hana", "Ivan", "Julia", "Kofi", "Luca", "Maya",
+          "Nico", "Olga", "Pablo", "Rafa", "Sofia", "Theo", "Uma", "Viktor", "Wren", "Yara", "Zain"]
 _LAST = ["Alvarez", "Brooks", "Chen", "Diaz", "Evans", "Fischer", "Garcia", "Hughes", "Ito", "Jensen", "Kim",
          "Lopez", "Moreno", "Novak", "Okafor", "Patel", "Quist", "Rossi", "Silva", "Tanaka", "Usman", "Vogel",
-         "Walsh", "Xu", "Yilmaz", "Zimmer"]
+         "Walsh", "Xu", "Yilmaz", "Zimmer", "Abara", "Bianchi", "Castro", "Dubois", "Eriksen", "Farouk", "Gomez",
+         "Haddad", "Iqbal", "Jovanovic", "Kowalski", "Lindqvist", "Mensah", "Nakamura", "Ortiz", "Petrov", "Reyes",
+         "Schmidt", "Tremblay", "Ueda", "Varga", "Wagner", "Yamada", "Zapata"]
 _TITLES = ["VP Sales", "RevOps Manager", "Head of Marketing", "CFO", "Sales Director", "Marketing Ops Lead",
            "CEO", "Account Executive", "Director of Operations", "CTO"]
 _CITIES = ["Austin", "Denver", "Chicago", "Boston", "Seattle", "Atlanta", "Toronto", "Portland", "Raleigh", "Miami"]
@@ -52,23 +56,43 @@ class Dataset:
     linked: dict[str, set[str]] = field(default_factory=dict)  # seed keys whose Salesforce record holds the HubSpot id
 
 
-def _phone(rng: random.Random) -> str:
-    return f"+1 {rng.choice([212, 303, 312, 415, 512, 617, 206, 404])} 555 01{rng.randint(0, 99):02d}"
+_AREAS = [201, 202, 206, 212, 213, 214, 216, 303, 305, 312, 313, 404, 407, 410, 412, 415, 503, 504, 512, 602, 612,
+          614, 615, 617, 619, 646, 702, 704, 713, 720, 737, 763, 801, 813, 818, 832, 919, 925, 971, 978]
 
 
-def _companies(rng: random.Random, n: int) -> list[dict]:
-    out, names = [], set()
+class _Phones:
+    """Hands out unique made-up numbers: +1 <area> 555 01xx (555-0100..0199 is reserved for fiction)."""
+
+    def __init__(self, rng: random.Random):
+        self.rng, self.used = rng, set()
+
+    def __call__(self) -> str:
+        while True:
+            phone = f"+1 {self.rng.choice(_AREAS)} 555 01{self.rng.randint(0, 99):02d}"
+            if phone not in self.used:
+                self.used.add(phone)
+                return phone
+
+
+def _alike(a: str, b: str) -> bool:
+    a, b = a.lower(), b.lower()  # SequenceMatcher.ratio is not symmetric: check both ways
+    return max(SequenceMatcher(None, a, b).ratio(), SequenceMatcher(None, b, a).ratio()) >= 0.75
+
+
+def _companies(rng: random.Random, phones: _Phones, n: int) -> list[dict]:
+    out, brands = [], []
     while len(out) < n:
         kind = rng.choice(_KINDS)
-        name = f"{rng.choice(_PREFIXES)}{rng.choice(_STEMS)} {kind}"
-        if name in names:
-            continue
-        names.add(name)
+        brand = rng.choice(_HEADS) + rng.choice(_TAILS)
+        if any(_alike(brand, b) for b in brands):
+            continue  # real companies rarely have near-identical names; keep fuzzy matching honest
+        brands.append(brand)
+        name = f"{brand} {kind}"
         out.append({
             "seed_key": f"co-{len(out) + 1:03d}",
             "name": name,
             "domain": name.lower().replace(" ", "") + ".example.com",
-            "phone": _phone(rng),
+            "phone": phones(),
             "industry": INDUSTRIES[kind],
             "employees": rng.choice([25, 40, 60, 85, 120, 180, 250, 400, 650, 900]),
             "city": rng.choice(_CITIES),
@@ -76,22 +100,22 @@ def _companies(rng: random.Random, n: int) -> list[dict]:
     return out
 
 
-def _contacts(rng: random.Random, companies: list[dict], n: int) -> list[dict]:
-    out, emails = [], set()
+def _contacts(rng: random.Random, phones: _Phones, companies: list[dict], n: int) -> list[dict]:
+    out, names = [], set()
     while len(out) < n:
         co = companies[len(out) % len(companies)]
         first, last = rng.choice(_FIRST), rng.choice(_LAST)
-        email = f"{first}.{last}@{co['domain']}".lower()
-        if email in emails:
+        if (first, last) in names:  # same-name people are planted on purpose as decoys, not left to chance
             continue
-        emails.add(email)
+        names.add((first, last))
+        email = f"{first}.{last}@{co['domain']}".lower()
         out.append({
             "seed_key": f"ct-{len(out) + 1:03d}",
             "first_name": first,
             "last_name": last,
             "email": email,
             "title": rng.choice(_TITLES),
-            "phone": _phone(rng),
+            "phone": phones(),
             "company": co["seed_key"],
             "lifecycle": rng.choice(LIFECYCLES),
         })
@@ -120,8 +144,8 @@ def _deals(rng: random.Random, companies: list[dict], today: date, n: int) -> li
 class _Planter:
     """Plants issues into the two copies. Each base record carries at most one planted issue or decoy."""
 
-    def __init__(self, rng: random.Random, ds: Dataset, today: date):
-        self.rng, self.ds, self.today = rng, ds, today
+    def __init__(self, rng: random.Random, phones: _Phones, ds: Dataset, today: date):
+        self.rng, self.phones, self.ds, self.today = rng, phones, ds, today
         self.used: set[str] = set()
         base = ds.hubspot
         self.base_keys = {r["seed_key"] for r in base.companies + base.contacts + base.deals}
@@ -164,7 +188,7 @@ class _Planter:
             co = self._pick(self.ds.hubspot.companies)
             twin = co | {"seed_key": f"co-d{n}", "name": co["name"] + " Partners",
                          "domain": co["name"].lower().replace(" ", "") + "partners.example.com",
-                         "phone": _phone(self.rng)}
+                         "phone": self.phones()}
             self._add_to_both("companies", twin)
             self._decoy("similar_company_name", "companies", [co["seed_key"], twin["seed_key"]],
                         "Similar name, different domain: two different companies.")
@@ -173,7 +197,7 @@ class _Planter:
             taken = {c["email"] for c in self.ds.hubspot.contacts}
             other = self.rng.choice([c for c in self.ds.hubspot.companies[:N_COMPANIES] if c["seed_key"] != ct["company"]
                                      and f"{ct['first_name']}.{ct['last_name']}@{c['domain']}".lower() not in taken])
-            twin = ct | {"seed_key": f"ct-d{n}", "company": other["seed_key"], "phone": _phone(self.rng),
+            twin = ct | {"seed_key": f"ct-d{n}", "company": other["seed_key"], "phone": self.phones(),
                          "email": f"{ct['first_name']}.{ct['last_name']}@{other['domain']}".lower()}
             self._add_to_both("contacts", twin)
             self._decoy("same_contact_name", "contacts", [ct["seed_key"], twin["seed_key"]],
@@ -233,7 +257,7 @@ class _Planter:
         if field_ == "close_date":
             return (date.fromisoformat(old) + timedelta(days=rng.randint(20, 75))).isoformat()
         if field_ == "phone":
-            return rng.choice([p for p in (_phone(rng) for _ in range(5)) if p != old])
+            return self.phones()
         if field_ == "industry":
             return rng.choice(sorted({v for v in INDUSTRIES.values() if v != old}))
         if field_ == "title":
@@ -245,7 +269,7 @@ class _Planter:
         for fuzzy, suffix in [(False, " Inc"), (False, " Group"), (True, ", Inc."), (True, " Co.")]:
             co = self._pick(system.companies)
             dup = co | {"seed_key": co["seed_key"] + "-dup", "name": co["name"] + suffix,
-                        "domain": "" if fuzzy else co["domain"], "phone": _phone(self.rng)}
+                        "domain": "" if fuzzy else co["domain"], "phone": self.phones()}
             system.companies.append(dup)
             how = "no domain, name variant" if fuzzy else "same domain, name variant"
             self._issue("duplicate", system_name, "companies", [co["seed_key"], dup["seed_key"]],
@@ -264,13 +288,14 @@ class _Planter:
 
 def generate(seed: int, today: date) -> Dataset:
     rng = random.Random(seed)
-    all_companies = _companies(rng, N_COMPANIES + 4)
+    phones = _Phones(rng)
+    all_companies = _companies(rng, phones, N_COMPANIES + 4)
     companies, spare_companies = all_companies[:N_COMPANIES], all_companies[N_COMPANIES:]
-    all_contacts = _contacts(rng, companies, N_CONTACTS + 4)
+    all_contacts = _contacts(rng, phones, companies, N_CONTACTS + 4)
     contacts, spare_contacts = all_contacts[:N_CONTACTS], all_contacts[N_CONTACTS:]
     base = System(companies, contacts, _deals(rng, companies, today, N_DEALS))
     ds = Dataset(hubspot=copy.deepcopy(base), salesforce=copy.deepcopy(base), answer_key=[], decoys=[])
-    plant = _Planter(rng, ds, today)
+    plant = _Planter(rng, phones, ds, today)
     for system_name in ("hubspot", "salesforce"):
         plant.duplicates(system_name)
     plant.one_system_only("hubspot", spare_companies[:2], spare_contacts[:2])

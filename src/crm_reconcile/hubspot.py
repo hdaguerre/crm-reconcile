@@ -72,12 +72,26 @@ class HubSpot:
                      "properties": self._properties(object_, r, batch, pipeline, stages)} for r in chunk]})
             ids[object_] = self._ids(object_, [r["seed_key"] for r in records])
         for object_ in ("contacts", "deals"):
-            pairs = [{"from": {"id": ids[object_][r["seed_key"]]}, "to": {"id": ids["companies"][r["company"]]}}
-                     for r in getattr(system, object_) if r["company"]]
-            for chunk in _chunks(pairs):
-                self.http.request("POST", f"/crm/v4/associations/{object_}/companies/batch/associate/default",
-                                  json={"inputs": chunk})
+            want = {ids[object_][r["seed_key"]]: ids["companies"][r["company"]] if r["company"] else None
+                    for r in getattr(system, object_)}
+            self._converge_links(object_, want)
         return ids
+
+    def _converge_links(self, object_: str, want: dict[str, str | None]) -> None:
+        """Makes each record's company links exactly `want`: adds the missing link, archives any other."""
+        have: dict[str, set[str]] = {}
+        for chunk in _chunks(list(want)):
+            found = self.http.request("POST", f"/crm/v4/associations/{object_}/companies/batch/read",
+                                      json={"inputs": [{"id": i} for i in chunk]})["results"]
+            have.update({r["from"]["id"]: {str(t["toObjectId"]) for t in r["to"]} for r in found})
+        extra = [{"from": {"id": f}, "to": [{"id": t} for t in sorted(have.get(f, set()) - {want[f]})]}
+                 for f in want if have.get(f, set()) - {want[f]}]
+        missing = [{"from": {"id": f}, "to": {"id": t}} for f, t in want.items() if t and t not in have.get(f, set())]
+        for chunk in _chunks(extra):
+            self.http.request("POST", f"/crm/v4/associations/{object_}/companies/batch/archive", json={"inputs": chunk})
+        for chunk in _chunks(missing):
+            self.http.request("POST", f"/crm/v4/associations/{object_}/companies/batch/associate/default",
+                              json={"inputs": chunk})
 
     def _ids(self, object_: str, keys: list[str]) -> dict[str, str]:
         out = {}

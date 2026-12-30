@@ -175,3 +175,29 @@ def test_mapping_covers_every_stage_and_industry_the_generator_uses():
     mapping = json.loads((Path(__file__).parent.parent / "mapping.json").read_text())
     assert set(mapping["deal_stage"]) == set(OPEN_STAGES + CLOSED_STAGES)
     assert set(mapping["industry"]) == set(INDUSTRIES.values())
+
+
+def _base(records):
+    return [r for r in records if "-" in r["seed_key"] and r["seed_key"].split("-")[1].isdigit()
+            and not r["seed_key"].endswith("-dup")]
+
+
+def test_different_base_companies_do_not_look_alike_to_a_fuzzy_matcher():
+    from difflib import SequenceMatcher
+    brands = [c["name"].rsplit(" ", 1)[0].lower() for c in _base(generate(seed=7, today=TODAY).hubspot.companies)]
+    ratio = lambda a, b: max(SequenceMatcher(None, a, b).ratio(), SequenceMatcher(None, b, a).ratio())
+    alike = [(a, b) for i, a in enumerate(brands) for b in brands[i + 1:] if ratio(a, b) >= 0.75]
+    assert alike == []
+
+
+def test_every_phone_number_is_unique_across_companies_and_contacts():
+    ds = generate(seed=7, today=TODAY)
+    phones = [r["phone"] for r in ds.hubspot.companies + ds.hubspot.contacts if not r["seed_key"].endswith("-dup")
+              or r in ds.hubspot.companies]  # a duplicate contact is the same person: it keeps their phone
+    assert len(set(phones)) == len(phones)
+
+
+def test_few_base_contacts_share_a_full_name():
+    from collections import Counter
+    names = Counter((c["first_name"], c["last_name"]) for c in _base(generate(seed=7, today=TODAY).hubspot.contacts))
+    assert sum(n for n in names.values() if n > 1) <= 30
