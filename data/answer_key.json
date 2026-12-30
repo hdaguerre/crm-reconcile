@@ -1,0 +1,516 @@
+{
+ "seed": 7,
+ "today": "2026-12-30",
+ "batch": "seed-v1",
+ "issues": [
+  {
+   "id": "I01",
+   "type": "duplicate",
+   "system": "hubspot",
+   "object": "companies",
+   "seed_keys": [
+    "co-132",
+    "co-132-dup"
+   ],
+   "note": "Second company record: same domain, name variant.",
+   "fuzzy": false
+  },
+  {
+   "id": "I02",
+   "type": "duplicate",
+   "system": "hubspot",
+   "object": "companies",
+   "seed_keys": [
+    "co-008",
+    "co-008-dup"
+   ],
+   "note": "Second company record: same domain, name variant.",
+   "fuzzy": false
+  },
+  {
+   "id": "I03",
+   "type": "duplicate",
+   "system": "hubspot",
+   "object": "companies",
+   "seed_keys": [
+    "co-122",
+    "co-122-dup"
+   ],
+   "note": "Second company record: no domain, name variant.",
+   "fuzzy": true
+  },
+  {
+   "id": "I04",
+   "type": "duplicate",
+   "system": "hubspot",
+   "object": "companies",
+   "seed_keys": [
+    "co-084",
+    "co-084-dup"
+   ],
+   "note": "Second company record: no domain, name variant.",
+   "fuzzy": true
+  },
+  {
+   "id": "I05",
+   "type": "duplicate",
+   "system": "hubspot",
+   "object": "contacts",
+   "seed_keys": [
+    "ct-350",
+    "ct-350-dup"
+   ],
+   "note": "Second contact record: same person, alias email.",
+   "fuzzy": false
+  },
+  {
+   "id": "I06",
+   "type": "duplicate",
+   "system": "salesforce",
+   "object": "companies",
+   "seed_keys": [
+    "co-179",
+    "co-179-dup"
+   ],
+   "note": "Second company record: same domain, name variant.",
+   "fuzzy": false
+  },
+  {
+   "id": "I07",
+   "type": "duplicate",
+   "system": "salesforce",
+   "object": "companies",
+   "seed_keys": [
+    "co-110",
+    "co-110-dup"
+   ],
+   "note": "Second company record: same domain, name variant.",
+   "fuzzy": false
+  },
+  {
+   "id": "I08",
+   "type": "duplicate",
+   "system": "salesforce",
+   "object": "companies",
+   "seed_keys": [
+    "co-061",
+    "co-061-dup"
+   ],
+   "note": "Second company record: no domain, name variant.",
+   "fuzzy": true
+  },
+  {
+   "id": "I09",
+   "type": "duplicate",
+   "system": "salesforce",
+   "object": "companies",
+   "seed_keys": [
+    "co-068",
+    "co-068-dup"
+   ],
+   "note": "Second company record: no domain, name variant.",
+   "fuzzy": true
+  },
+  {
+   "id": "I10",
+   "type": "duplicate",
+   "system": "salesforce",
+   "object": "contacts",
+   "seed_keys": [
+    "ct-335",
+    "ct-335-dup"
+   ],
+   "note": "Second contact record: same email, different case.",
+   "fuzzy": false
+  },
+  {
+   "id": "I11",
+   "type": "one_system_only",
+   "system": "hubspot",
+   "object": "companies",
+   "seed_keys": [
+    "co-201"
+   ],
+   "note": "Company never synced to the other system."
+  },
+  {
+   "id": "I12",
+   "type": "one_system_only",
+   "system": "hubspot",
+   "object": "companies",
+   "seed_keys": [
+    "co-202"
+   ],
+   "note": "Company never synced to the other system."
+  },
+  {
+   "id": "I13",
+   "type": "one_system_only",
+   "system": "hubspot",
+   "object": "contacts",
+   "seed_keys": [
+    "ct-601"
+   ],
+   "note": "Contact never synced to the other system."
+  },
+  {
+   "id": "I14",
+   "type": "one_system_only",
+   "system": "hubspot",
+   "object": "contacts",
+   "seed_keys": [
+    "ct-602"
+   ],
+   "note": "Contact never synced to the other system."
+  },
+  {
+   "id": "I15",
+   "type": "one_system_only",
+   "system": "salesforce",
+   "object": "companies",
+   "seed_keys": [
+    "co-203"
+   ],
+   "note": "Company never synced to the other system."
+  },
+  {
+   "id": "I16",
+   "type": "one_system_only",
+   "system": "salesforce",
+   "object": "companies",
+   "seed_keys": [
+    "co-204"
+   ],
+   "note": "Company never synced to the other system."
+  },
+  {
+   "id": "I17",
+   "type": "one_system_only",
+   "system": "salesforce",
+   "object": "contacts",
+   "seed_keys": [
+    "ct-603"
+   ],
+   "note": "Contact never synced to the other system."
+  },
+  {
+   "id": "I18",
+   "type": "one_system_only",
+   "system": "salesforce",
+   "object": "contacts",
+   "seed_keys": [
+    "ct-604"
+   ],
+   "note": "Contact never synced to the other system."
+  },
+  {
+   "id": "I19",
+   "type": "field_conflict",
+   "system": "both",
+   "object": "deals",
+   "seed_keys": [
+    "dl-038"
+   ],
+   "note": "amount differs: Salesforce was edited and the sync did not carry it.",
+   "field": "amount"
+  },
+  {
+   "id": "I20",
+   "type": "field_conflict",
+   "system": "both",
+   "object": "deals",
+   "seed_keys": [
+    "dl-070"
+   ],
+   "note": "amount differs: Salesforce was edited and the sync did not carry it.",
+   "field": "amount"
+  },
+  {
+   "id": "I21",
+   "type": "field_conflict",
+   "system": "both",
+   "object": "deals",
+   "seed_keys": [
+    "dl-071"
+   ],
+   "note": "stage differs: Salesforce was edited and the sync did not carry it.",
+   "field": "stage"
+  },
+  {
+   "id": "I22",
+   "type": "field_conflict",
+   "system": "both",
+   "object": "deals",
+   "seed_keys": [
+    "dl-073"
+   ],
+   "note": "stage differs: Salesforce was edited and the sync did not carry it.",
+   "field": "stage"
+  },
+  {
+   "id": "I23",
+   "type": "field_conflict",
+   "system": "both",
+   "object": "deals",
+   "seed_keys": [
+    "dl-039"
+   ],
+   "note": "close_date differs: HubSpot was edited and the sync did not carry it.",
+   "field": "close_date"
+  },
+  {
+   "id": "I24",
+   "type": "field_conflict",
+   "system": "both",
+   "object": "deals",
+   "seed_keys": [
+    "dl-079"
+   ],
+   "note": "close_date differs: HubSpot was edited and the sync did not carry it.",
+   "field": "close_date"
+  },
+  {
+   "id": "I25",
+   "type": "field_conflict",
+   "system": "both",
+   "object": "companies",
+   "seed_keys": [
+    "co-172"
+   ],
+   "note": "phone differs: HubSpot was edited and the sync did not carry it.",
+   "field": "phone"
+  },
+  {
+   "id": "I26",
+   "type": "field_conflict",
+   "system": "both",
+   "object": "companies",
+   "seed_keys": [
+    "co-064"
+   ],
+   "note": "industry differs: Salesforce was edited and the sync did not carry it.",
+   "field": "industry"
+  },
+  {
+   "id": "I27",
+   "type": "field_conflict",
+   "system": "both",
+   "object": "contacts",
+   "seed_keys": [
+    "ct-356"
+   ],
+   "note": "title differs: HubSpot was edited and the sync did not carry it.",
+   "field": "title"
+  },
+  {
+   "id": "I28",
+   "type": "field_conflict",
+   "system": "both",
+   "object": "contacts",
+   "seed_keys": [
+    "ct-143"
+   ],
+   "note": "phone differs: HubSpot was edited and the sync did not carry it.",
+   "field": "phone"
+  },
+  {
+   "id": "I29",
+   "type": "orphan_contact",
+   "system": "hubspot",
+   "object": "contacts",
+   "seed_keys": [
+    "ct-122"
+   ],
+   "note": "Contact has no company here; the other system still links it."
+  },
+  {
+   "id": "I30",
+   "type": "orphan_contact",
+   "system": "hubspot",
+   "object": "contacts",
+   "seed_keys": [
+    "ct-338"
+   ],
+   "note": "Contact has no company here; the other system still links it."
+  },
+  {
+   "id": "I31",
+   "type": "orphan_contact",
+   "system": "hubspot",
+   "object": "contacts",
+   "seed_keys": [
+    "ct-027"
+   ],
+   "note": "Contact has no company here; the other system still links it."
+  },
+  {
+   "id": "I32",
+   "type": "orphan_contact",
+   "system": "salesforce",
+   "object": "contacts",
+   "seed_keys": [
+    "ct-028"
+   ],
+   "note": "Contact has no company here; the other system still links it."
+  },
+  {
+   "id": "I33",
+   "type": "orphan_contact",
+   "system": "salesforce",
+   "object": "contacts",
+   "seed_keys": [
+    "ct-237"
+   ],
+   "note": "Contact has no company here; the other system still links it."
+  },
+  {
+   "id": "I34",
+   "type": "orphan_contact",
+   "system": "salesforce",
+   "object": "contacts",
+   "seed_keys": [
+    "ct-388"
+   ],
+   "note": "Contact has no company here; the other system still links it."
+  },
+  {
+   "id": "I35",
+   "type": "stale",
+   "system": "both",
+   "object": "deals",
+   "seed_keys": [
+    "dl-014"
+   ],
+   "note": "Open deal whose close date has passed: nobody updated or closed it."
+  },
+  {
+   "id": "I36",
+   "type": "stale",
+   "system": "both",
+   "object": "deals",
+   "seed_keys": [
+    "dl-013"
+   ],
+   "note": "Open deal whose close date has passed: nobody updated or closed it."
+  },
+  {
+   "id": "I37",
+   "type": "stale",
+   "system": "both",
+   "object": "deals",
+   "seed_keys": [
+    "dl-142"
+   ],
+   "note": "Open deal whose close date has passed: nobody updated or closed it."
+  },
+  {
+   "id": "I38",
+   "type": "stale",
+   "system": "both",
+   "object": "deals",
+   "seed_keys": [
+    "dl-036"
+   ],
+   "note": "Open deal whose close date has passed: nobody updated or closed it."
+  },
+  {
+   "id": "I39",
+   "type": "stale",
+   "system": "both",
+   "object": "deals",
+   "seed_keys": [
+    "dl-129"
+   ],
+   "note": "Open deal whose close date has passed: nobody updated or closed it."
+  },
+  {
+   "id": "I40",
+   "type": "stale",
+   "system": "both",
+   "object": "deals",
+   "seed_keys": [
+    "dl-064"
+   ],
+   "note": "Open deal whose close date has passed: nobody updated or closed it."
+  }
+ ],
+ "decoys": [
+  {
+   "id": "D01",
+   "kind": "similar_company_name",
+   "object": "companies",
+   "seed_keys": [
+    "co-102",
+    "co-d1"
+   ],
+   "note": "Similar name, different domain: two different companies."
+  },
+  {
+   "id": "D02",
+   "kind": "similar_company_name",
+   "object": "companies",
+   "seed_keys": [
+    "co-171",
+    "co-d2"
+   ],
+   "note": "Similar name, different domain: two different companies."
+  },
+  {
+   "id": "D03",
+   "kind": "similar_company_name",
+   "object": "companies",
+   "seed_keys": [
+    "co-094",
+    "co-d3"
+   ],
+   "note": "Similar name, different domain: two different companies."
+  },
+  {
+   "id": "D04",
+   "kind": "same_contact_name",
+   "object": "contacts",
+   "seed_keys": [
+    "ct-370",
+    "ct-d1"
+   ],
+   "note": "Same name, different email and company: two different people."
+  },
+  {
+   "id": "D05",
+   "kind": "same_contact_name",
+   "object": "contacts",
+   "seed_keys": [
+    "ct-542",
+    "ct-d2"
+   ],
+   "note": "Same name, different email and company: two different people."
+  },
+  {
+   "id": "D06",
+   "kind": "phone_format",
+   "object": "companies",
+   "seed_keys": [
+    "co-115"
+   ],
+   "note": "Same phone number, written differently."
+  },
+  {
+   "id": "D07",
+   "kind": "phone_format",
+   "object": "companies",
+   "seed_keys": [
+    "co-004"
+   ],
+   "note": "Same phone number, written differently."
+  },
+  {
+   "id": "D08",
+   "kind": "email_case",
+   "object": "contacts",
+   "seed_keys": [
+    "ct-238"
+   ],
+   "note": "Same email, different letter case."
+  }
+ ]
+}

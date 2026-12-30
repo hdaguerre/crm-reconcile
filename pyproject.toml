@@ -1,0 +1,12 @@
+[project]
+name = "crm-reconcile"
+version = "0.1.0"
+description = "HubSpot <-> Salesforce hygiene diagnostic: finds duplicates, drift and stale records, proposes fixes."
+requires-python = ">=3.11"
+dependencies = ["requests>=2.31", "python-dotenv>=1.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "tests"]

@@ -1,0 +1,25 @@
+{
+  "_about": "How the neutral test-data values are written in each system. Edit the HubSpot pipeline and stage labels to match your portal; the loader looks up their ids by label.",
+  "hubspot_pipeline": "Client Acquisition pipeline",
+  "deal_stage": {
+    "prospecting":   {"salesforce": "Prospecting",          "hubspot": "Initial outreach"},
+    "qualification": {"salesforce": "Qualification",        "hubspot": "Needs assessment"},
+    "proposal":      {"salesforce": "Proposal/Price Quote", "hubspot": "Solution proposal"},
+    "negotiation":   {"salesforce": "Negotiation/Review",   "hubspot": "Finalizing terms"},
+    "closed_won":    {"salesforce": "Closed Won",           "hubspot": "Closed won"},
+    "closed_lost":   {"salesforce": "Closed Lost",          "hubspot": "Closed lost"}
+  },
+  "industry": {
+    "technology":         {"salesforce": "Technology",         "hubspot": "COMPUTER_SOFTWARE"},
+    "healthcare":         {"salesforce": "Healthcare",         "hubspot": "HOSPITAL_HEALTH_CARE"},
+    "transportation":     {"salesforce": "Transportation",     "hubspot": "LOGISTICS_AND_SUPPLY_CHAIN"},
+    "manufacturing":      {"salesforce": "Manufacturing",      "hubspot": "INDUSTRIAL_AUTOMATION"},
+    "finance":            {"salesforce": "Finance",            "hubspot": "FINANCIAL_SERVICES"},
+    "retail":             {"salesforce": "Retail",             "hubspot": "RETAIL"},
+    "telecommunications": {"salesforce": "Telecommunications", "hubspot": "TELECOMMUNICATIONS"},
+    "energy":             {"salesforce": "Energy",             "hubspot": "OIL_ENERGY"},
+    "education":          {"salesforce": "Education",          "hubspot": "E_LEARNING"},
+    "food":               {"salesforce": "Food & Beverage",    "hubspot": "FOOD_BEVERAGES"},
+    "media":              {"salesforce": "Media",              "hubspot": "ONLINE_MEDIA"}
+  }
+}
