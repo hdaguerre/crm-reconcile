@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>crm-reconcile · Decision record</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+@page{size:Letter;margin:0.42in 0.5in}
+*{box-sizing:border-box}
+body{margin:0;font:8.7pt/1.4 "IBM Plex Sans",sans-serif;color:#15212F;letter-spacing:.005em}
+.page{page-break-after:always}
+.page:last-child{page-break-after:auto}
+header{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1.5px solid #15212F;padding-bottom:5pt;margin-bottom:10pt}
+.brand{font:500 8pt "IBM Plex Mono",monospace;letter-spacing:.08em;text-transform:uppercase}
+.brand b{color:#1E4E8C}
+.meta{font:8pt "IBM Plex Mono",monospace;color:#4B5A6B}
+h1{font-size:16.5pt;line-height:1.15;margin:0 0 5pt;letter-spacing:-.01em}
+h2{font-size:10pt;margin:8pt 0 4pt;padding-bottom:2pt;border-bottom:1px solid #D5DEE8}
+h2 .n{font:500 8pt "IBM Plex Mono",monospace;color:#1E4E8C;margin-right:6pt}
+p{margin:0 0 6pt}
+.lede{font-size:9.2pt;color:#2B3A4B;margin-bottom:6pt}
+.note{font-size:8.3pt;color:#4B5A6B}
+table{width:100%;border-collapse:collapse;font-size:8.5pt}
+th{text-align:left;font:500 7.4pt "IBM Plex Mono",monospace;text-transform:uppercase;letter-spacing:.06em;color:#4B5A6B;border-bottom:1px solid #15212F;padding:3pt 5pt}
+td{padding:2.4pt 5pt;border-bottom:1px solid #E3E9F0;vertical-align:top}
+td.num{text-align:right;font:500 9pt "IBM Plex Mono",monospace;white-space:nowrap}
+.mono{font-family:"IBM Plex Mono",monospace;font-size:8pt}
+.who{white-space:nowrap;font-weight:500}
+.person{color:#C2362B}
+.auto{color:#1E4E8C}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8pt;margin:4pt 0 2pt}
+.stat{border:1px solid #D5DEE8;border-radius:8pt;padding:5pt 8pt}
+.stat b{display:block;font:600 15pt "IBM Plex Sans",sans-serif;color:#1E4E8C;line-height:1.1}
+.stat span{font-size:8pt;color:#4B5A6B}
+ul{margin:0 0 6pt;padding-left:13pt}
+li{margin-bottom:2pt}
+.cols{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8pt}
+.col{border:1px solid #D5DEE8;border-radius:8pt;padding:7pt 9pt}
+.col h3{font-size:9pt;margin:0 0 4pt}
+.col ul{padding-left:11pt;margin:0;font-size:8.4pt}
+.col.p{border-color:#E6B9B4}
+.col.p h3{color:#C2362B}
+.rec{border-left:3px solid #1E4E8C;background:#F2F6FA;padding:6pt 9pt;margin-top:8pt;border-radius:0 6pt 6pt 0}
+footer{margin-top:5pt;font:7.6pt "IBM Plex Mono",monospace;color:#4B5A6B;display:flex;justify-content:space-between}
+</style>
+<style>
+.dec td{padding:4.5pt 6pt}
+.dec td:first-child{font:500 8pt "IBM Plex Mono",monospace;color:#1E4E8C;width:3%}
+.dec td:nth-child(2){width:27%;font-weight:600}
+.dec td:nth-child(3){width:25%;color:#4B5A6B}
+.next td:nth-child(2){color:#4B5A6B}
+</style>
+</head>
+<body>
+<section class="page">
+<header><span class="brand"><b>■</b> crm-reconcile · decision record</span><span class="meta">Test org · 31 Dec 2026 · status: proposed</span></header>
+
+<h1>Fix the key and the owners first. Build only the check that spans both systems.</h1>
+<p class="lede">The readout found 201 fixes across 964 records: 161 come from one missing key, and 30 need a person. These are the choices that follow, each with what it replaces and why.</p>
+
+<table class="dec">
+<tr><th>#</th><th>I'm choosing</th><th>Instead of</th><th>Because</th></tr>
+<tr><td>1</td><td>Store the HubSpot id in Salesforce, in a unique external id field, and link every shared record once.</td><td>Matching on email and website on every sync.</td><td>161 of the 201 findings were this one gap. Once the key exists, pairing is a lookup, not a guess. A company with no website can't be matched any other way.</td></tr>
+<tr><td>2</td><td>One owner per field, written in one file the engine enforces. A blank never overwrites a value.</td><td>A two-way sync where the last write wins.</td><td>A field two teams can edit flips back and forth forever. Agreeing the owners is one meeting; changing one later is one line.</td></tr>
+<tr><td>3</td><td>Turn on Salesforce matching, duplicate and validation rules before buying anything.</td><td>A dedupe tool now: Cloudingo from $2,500 a year, Insycle from $100 a month.</td><td>The rules come with the license and refused every planted duplicate at save. A tool pays off on a backlog of thousands, not on 10. The cost: the name rule also refused a different company with its own website, so it needs tuning before reps learn to click past it.</td></tr>
+<tr><td>4</td><td>Build only the check across both systems.</td><td>Relying on the connector, or on a dedupe tool that looks at one system.</td><td>The connector moves data. Comparing both systems record by record, against an owner table someone agreed, is the part nothing else did here. That is the gap the engine was scored on: 40 of 40, no false flags.</td></tr>
+<tr><td>5</td><td>Code decides. Claude judges only near-duplicate company names, and below 0.80 sure the pair goes to a person.</td><td>Sending every record to a model.</td><td>Rules are free, repeatable and testable. The model gets only what rules can't settle: 4 pairs, $0.01. It never sees record ids and never writes.</td></tr>
+<tr><td>6</td><td>A person merges, creates records and closes stale deals, in the CRM's own screens. The engine writes only links and owned field values, after approval.</td><td>Merging through the API. HubSpot has a merge endpoint; Salesforce has SOAP and Apex.</td><td>A merge moves activities, deals and contacts onto the kept record and can't be cleanly undone. Links and field values can, and the engine re-reads each value before it writes.</td></tr>
+</table>
+
+<h2><span class="n">Next</span>Not built yet</h2>
+<table class="dec next">
+<tr><td>7</td><td>Run the check nightly in n8n and send each person-owned finding to its owner.</td><td>Someone remembering to run it.</td><td>A finding is only useful while it's fresh. n8n schedules the run and routes each finding; the engine stays the same.</td></tr>
+<tr><td>8</td><td>Add Leads, and read the connector's own sync errors.</td><td>Checking only companies, contacts and deals.</td><td>Leads aren't checked at all today, and a sync error explains a gap faster than comparing records does.</td></tr>
+</table>
+
+<h2><span class="n">Stop</span>What would change these choices</h2>
+<ul>
+<li><b>A backlog in the thousands.</b> Buy a dedupe tool for the one-time cleanup, then keep the rules and the nightly check for what comes after.</li>
+<li><b>No agreement on field owners.</b> Stop there. The engine enforces a decision; it can't make one.</li>
+<li><b>Too many pairs reaching a person.</b> If Claude's answers keep landing under 0.80, look at the data first (missing websites), not at the bar.</li>
+</ul>
+
+<footer><span>github.com/hdaguerre/crm-reconcile · readout: docs/readout/readout.pdf</span><span>Test data only · no real company</span></footer>
+</section>
+</body>
+</html>
