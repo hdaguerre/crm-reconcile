@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Package xmlns="http://soap.sforce.com/2006/04/metadata">
+    <types>
+        <members>Account.CRM_Reconcile_Batch__c</members>
+        <members>Account.CRM_Reconcile_Seed_Key__c</members>
+        <members>Account.HubSpot_Id__c</members>
+        <members>Contact.CRM_Reconcile_Batch__c</members>
+        <members>Contact.CRM_Reconcile_Seed_Key__c</members>
+        <members>Contact.HubSpot_Id__c</members>
+        <members>Opportunity.CRM_Reconcile_Batch__c</members>
+        <members>Opportunity.CRM_Reconcile_Seed_Key__c</members>
+        <name>CustomField</name>
+    </types>
+    <types>
+        <members>Account.CRM_Reconcile_Account_Duplicates</members>
+        <members>Account.Standard_Account_Duplicate_Rule</members>
+        <members>Contact.CRM_Reconcile_Contact_Duplicates</members>
+        <members>Contact.Standard_Contact_Duplicate_Rule</members>
+        <name>DuplicateRule</name>
+    </types>
+    <types>
+        <members>Account.CRM_Reconcile_Account_Match</members>
+        <members>Contact.CRM_Reconcile_Contact_Match</members>
+        <name>MatchingRule</name>
+    </types>
+    <types>
+        <members>Contact.Contact_Requires_Account</members>
+        <name>ValidationRule</name>
+    </types>
+    <types>
+        <members>CRM_Reconcile_Integration</members>
+        <name>PermissionSet</name>
+    </types>
+    <version>62.0</version>
+</Package>

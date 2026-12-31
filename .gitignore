@@ -8,3 +8,5 @@ out/
 *.egg-info/
 exports/
 !examples/exports/
+salesforce/.sf/
+salesforce/.sfdx/

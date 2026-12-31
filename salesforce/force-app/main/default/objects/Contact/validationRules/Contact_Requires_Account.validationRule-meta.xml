@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ValidationRule xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Contact_Requires_Account</fullName>
+    <active>true</active>
+    <errorConditionFormula>AND(ISNEW(), ISBLANK(AccountId))</errorConditionFormula>
+    <errorDisplayField>AccountId</errorDisplayField>
+    <errorMessage>A new contact needs an account. Link it to its company before saving.</errorMessage>
+</ValidationRule>

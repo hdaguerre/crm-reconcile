@@ -1,0 +1,3 @@
+# Local CLI state; never part of the setup
+.sf/
+.sfdx/

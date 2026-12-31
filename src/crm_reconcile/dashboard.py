@@ -301,12 +301,14 @@ building something, and it's a small one.</li>
 before switching it on. “Two-way” means the latest edit wins, whoever made it.</p>
 <div class="scroll"><table class="own-t"><thead><tr><th>Object</th><th>Field</th><th>Owner</th><th>Why</th><th>Native sync rule</th></tr></thead>
 <tbody>{own_rows}</tbody></table></div></details>
-<details class="take"><summary>Test a duplicate rule on a company that isn't one <span>before it blocks a rep</span></summary>
-<p>I set a Salesforce duplicate rule to block on similar account names. It caught the real duplicates. It also blocked
-“Quilova Security Advisors”, a different company with its own website, because the name was close to an existing
-account.</p>
-<p>Before switching a rule from alert to block, try to save a legitimate company with a similar name. If it's refused,
-keep fuzzy name matches on alert and block only on an exact website or email.</p></details>
+<details class="take"><summary>Test a duplicate rule on a company that isn't one <span>before it stops an integration</span></summary>
+<p>I set a Salesforce duplicate rule to warn on similar account names or the same website. In the browser a rep sees
+the warning and can save anyway. Through the API there's no warning: the save is refused unless the caller tells
+Salesforce to save regardless. The rule caught the real duplicates. It also refused “Quilova Security Advisors”, a
+different company with its own website, because the name was close to an existing account.</p>
+<p>Before turning on a rule with fuzzy name matching, save a legitimate company with a similar name through the API,
+the way your integrations write. If it's refused, take name matching out of that rule, or have the integration save
+anyway and send the match to a person.</p></details>
 </section>
 
 <section class="limits"><h2>What this doesn't cover</h2>

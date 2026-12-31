@@ -120,12 +120,14 @@ building something, and it's a small one.</li>
 before switching it on. “Two-way” means the latest edit wins, whoever made it.</p>
 <div class="scroll"><table class="own-t"><thead><tr><th>Object</th><th>Field</th><th>Owner</th><th>Why</th><th>Native sync rule</th></tr></thead>
 <tbody><tr><td>Company</td><td>Name</td><td><b>Salesforce</b></td><td>Sales keeps the legal account name.</td><td>Always use Salesforce</td></tr><tr><td>Company</td><td>Phone</td><td><b>Salesforce</b></td><td>Account data, maintained by sales.</td><td>Always use Salesforce</td></tr><tr><td>Company</td><td>Industry</td><td><b>Salesforce</b></td><td>Account data, maintained by sales; drives territory and reporting.</td><td>Always use Salesforce</td></tr><tr><td>Company</td><td>Employees</td><td><b>Salesforce</b></td><td>Account sizing used for segmentation in sales.</td><td>Always use Salesforce</td></tr><tr><td>Company</td><td>City</td><td><b>Salesforce</b></td><td>Billing address lives with the account.</td><td>Always use Salesforce</td></tr><tr><td>Contact</td><td>First name</td><td><b>HubSpot</b></td><td>Captured on forms; the person typed it themselves.</td><td>None fits. Two-way is the closest</td></tr><tr><td>Contact</td><td>Last name</td><td><b>HubSpot</b></td><td>Captured on forms; the person typed it themselves.</td><td>None fits. Two-way is the closest</td></tr><tr><td>Contact</td><td>Title</td><td><b>HubSpot</b></td><td>Forms and enrichment refresh it more often than reps do.</td><td>None fits. Two-way is the closest</td></tr><tr><td>Contact</td><td>Phone</td><td><b>HubSpot</b></td><td>Forms and enrichment refresh it more often than reps do.</td><td>None fits. Two-way is the closest</td></tr><tr><td>Deal</td><td>Name</td><td><b>Salesforce</b></td><td>The opportunity is run in Salesforce.</td><td>Always use Salesforce</td></tr><tr><td>Deal</td><td>Amount</td><td><b>Salesforce</b></td><td>Forecast and commission are computed from it.</td><td>Always use Salesforce</td></tr><tr><td>Deal</td><td>Stage</td><td><b>Salesforce</b></td><td>Reps move stages in Salesforce; it drives the forecast.</td><td>Always use Salesforce</td></tr><tr><td>Deal</td><td>Close date</td><td><b>Salesforce</b></td><td>Forecast timing; reps own it.</td><td>Always use Salesforce</td></tr></tbody></table></div></details>
-<details class="take"><summary>Test a duplicate rule on a company that isn't one <span>before it blocks a rep</span></summary>
-<p>I set a Salesforce duplicate rule to block on similar account names. It caught the real duplicates. It also blocked
-“Quilova Security Advisors”, a different company with its own website, because the name was close to an existing
-account.</p>
-<p>Before switching a rule from alert to block, try to save a legitimate company with a similar name. If it's refused,
-keep fuzzy name matches on alert and block only on an exact website or email.</p></details>
+<details class="take"><summary>Test a duplicate rule on a company that isn't one <span>before it stops an integration</span></summary>
+<p>I set a Salesforce duplicate rule to warn on similar account names or the same website. In the browser a rep sees
+the warning and can save anyway. Through the API there's no warning: the save is refused unless the caller tells
+Salesforce to save regardless. The rule caught the real duplicates. It also refused “Quilova Security Advisors”, a
+different company with its own website, because the name was close to an existing account.</p>
+<p>Before turning on a rule with fuzzy name matching, save a legitimate company with a similar name through the API,
+the way your integrations write. If it's refused, take name matching out of that rule, or have the integration save
+anyway and send the match to a person.</p></details>
 </section>
 
 <section class="limits"><h2>What this doesn't cover</h2>
