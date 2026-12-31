@@ -1,12 +1,13 @@
 import copy
 import json
 import re
+from html import escape
 from pathlib import Path
 
 import pytest
 import requests
 
-from crm_reconcile.dashboard import APPROVABLE, REPO, render, render_files, serve
+from crm_reconcile.dashboard import APPROVABLE, ORG_CHECKS, REPO, render, render_files, serve
 from crm_reconcile.engine import CONFIDENCE_BAR, NAME_SIMILARITY, diagnose
 from crm_reconcile.judge import FIELDS as JUDGE_FIELDS, MAX_FIELD
 from crm_reconcile.seed import OPEN_STAGES
@@ -48,6 +49,25 @@ def test_the_public_page_is_the_method_with_the_findings_closed(run):
     assert not everything.startswith(" open") and 'class="row"' not in method
     assert method.count('class="mstep"') == 7
     assert "Lead" in method and "synthetic" in method.lower()
+
+
+def test_the_public_page_opens_with_a_checklist_a_reader_can_run_on_their_own_org(run):
+    findings, s = run
+    page = render(findings, s, OWNERSHIP)
+    checklist = page.split('class="checklist"', 1)[1].split("</section>", 1)[0]
+    assert page.index('class="checklist"') < page.index('class="mstep"')
+    assert checklist.count('class="check"') == len(ORG_CHECKS) == 8
+    for check in ORG_CHECKS:
+        assert escape(check["soql"]) in checklist and escape(check["hubspot"]) in checklist
+    assert f'{REPO}docs/proof/org-checks.md"' in checklist and (ROOT / "docs/proof/org-checks.md").is_file()
+
+
+def test_every_step_card_carries_its_detail_for_the_drawer(run):
+    findings, s = run
+    page = render(findings, s, OWNERSHIP)
+    assert "<dialog" in page
+    steps = [x.split("</article>", 1)[0] for x in page.split('class="mstep"')[1:]]
+    assert all('class="detail"' in step and 'class="metric"' in step for step in steps)
 
 
 def test_every_step_links_to_code_and_a_test_that_exist(run):

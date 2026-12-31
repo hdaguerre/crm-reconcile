@@ -35,15 +35,41 @@ FIELD_LABEL = {"name": "Name", "phone": "Phone", "industry": "Industry", "employ
                "first_name": "First name", "last_name": "Last name", "title": "Title", "amount": "Amount",
                "stage": "Stage", "close_date": "Close date"}
 SYNC_RULE = {"salesforce": "Always use Salesforce", "hubspot": "None fits. Two-way is the closest"}
-ORG_CHECKS = (  # read-only SOQL a reader can run on any Salesforce org
-    ("Accounts sharing a website",
-     "SELECT Website, COUNT(Id) FROM Account WHERE Website != null GROUP BY Website HAVING COUNT(Id) > 1"),
-    ("Contacts sharing an email",
-     "SELECT Email, COUNT(Id) FROM Contact WHERE Email != null GROUP BY Email HAVING COUNT(Id) > 1"),
-    ("Contacts with no account", "SELECT Id, Name, Email FROM Contact WHERE AccountId = null"),
-    ("Open deals past their close date",
-     "SELECT Id, Name, StageName, CloseDate, Owner.Name FROM Opportunity "
-     "WHERE IsClosed = false AND CloseDate < TODAY ORDER BY CloseDate"),
+ORG_CHECKS = (  # read-only SOQL a reader can run on any Salesforce org; `test_org` is docs/proof/org-checks.md
+    {"label": "Accounts sharing a website", "test_org": 2,
+     "why": "The connector pairs a HubSpot company with one of them, maybe the wrong one.",
+     "soql": "SELECT Website, COUNT(Id) FROM Account WHERE Website != null GROUP BY Website HAVING COUNT(Id) > 1",
+     "hubspot": "Data Management → Data Quality → Manage duplicates (Professional and up)"},
+    {"label": "Contacts sharing an email", "test_org": 1,
+     "why": "HubSpot keeps one contact per email, so both sync into one.",
+     "soql": "SELECT Email, COUNT(Id) FROM Contact WHERE Email != null GROUP BY Email HAVING COUNT(Id) > 1",
+     "hubspot": "None: HubSpot keeps one contact per email"},
+    {"label": "Accounts with no website", "test_org": 4,
+     "why": "No domain to match on, so a second HubSpot company is likely.",
+     "soql": "SELECT Id, Name, Owner.Name FROM Account WHERE Website = null",
+     "hubspot": "Companies → filter: Company domain name is unknown"},
+    {"label": "Contacts with no account", "test_org": 3,
+     "why": "They land in HubSpot with no company, and account views miss them.",
+     "soql": "SELECT Id, Name, Email FROM Contact WHERE AccountId = null",
+     "hubspot": "Contacts → filter: Primary associated company is unknown"},
+    {"label": "Contacts with no email", "test_org": 0,
+     "why": "Nothing to match on, so they never reach HubSpot.",
+     "soql": "SELECT Id, Name, Owner.Name FROM Contact WHERE Email = null",
+     "hubspot": "None: they never arrive in HubSpot"},
+    {"label": "Open deals past their close date", "test_org": 6,
+     "why": "They inflate the forecast in both systems until the rep acts.",
+     "soql": "SELECT Id, Name, StageName, CloseDate, Owner.Name FROM Opportunity "
+             "WHERE IsClosed = false AND CloseDate < TODAY",
+     "hubspot": "Deals → filter: Close date is before Today, and Deal stage is none of the closed stages"},
+    {"label": "Open deals with no contact role", "test_org": 93,
+     "why": "The deal reaches HubSpot without its people, and attribution loses it.",
+     "soql": "SELECT Id, Name, Owner.Name FROM Opportunity WHERE IsClosed = false "
+             "AND Id NOT IN (SELECT OpportunityId FROM OpportunityContactRole)",
+     "hubspot": "Deals → filter: Number of associated contacts is equal to 0"},
+    {"label": "Records owned by inactive users", "test_org": 0,
+     "why": "Nobody works them, and the owner has no live HubSpot match.",
+     "soql": "SELECT Id, Name, Owner.Name FROM Account WHERE Owner.IsActive = false",
+     "hubspot": "Companies → filter: Company owner, with “Show deactivated and removed owners” ticked"},
 )
 
 
@@ -279,14 +305,19 @@ def _test(path: str, name: str) -> str:
     return f'<a href="{_at(path, f"def {name}(")}" title="{path}">{name}</a>'
 
 
-def _step(n: int, title: str, rule: str, why: str, code: list, tests: list, result: str) -> str:
-    links = " · ".join(_code(p, x) for p, x in code)
-    checks = "".join(f"<li>{_test(p, x)}</li>" for p, x in tests)
-    return f"""<article class="mstep"><span class="n">{n}</span><div>
-<h3>{title}</h3><p class="rule">{rule}</p><p class="why"><b>Why:</b> {why}</p>
-<p class="result"><b>On this data:</b> {result}</p>
-<details class="trace"><summary>Where it's enforced</summary><p>{links}</p><p>Tests:</p><ul>{checks}</ul></details>
-</div></article>"""
+def _step(n: int, s: dict) -> str:
+    """One card on the sheet. Its `.detail` is what the drawer shows when the card is clicked."""
+    links = " · ".join(_code(p, x) for p, x in s["code"])
+    checks = "".join(f"<li>{_test(p, x)}</li>" for p, x in s["tests"])
+    go = "".join(f'<button class="go" data-go="{t}">See the {label} →</button>' for t, label in s["go"])
+    return f"""<article class="mstep" id="step-{n}">
+<button class="open" aria-haspopup="dialog" aria-label="Step {n}, {_e(s['title'])}: open the detail"></button>
+<p class="tag"><span class="n">{n}</span>{s['tag']}</p><h3>{s['title']}</h3><p class="short">{s['short']}</p>
+<p class="metric"><b>{s['metric']}</b> {s['caption']}</p><p class="{'redline' if s['person'] else 'blueline'}">{s['note']}</p>
+<div class="detail" hidden><p class="kicker">Detail {n} · {s['tag']}</p><h2>{s['title']}</h2>
+<dl><dt>Rule</dt><dd>{s['rule']}</dd><dt>Why</dt><dd>{s['why']}</dd><dt>On this run</dt><dd>{s['result']}</dd></dl>
+{s['extra']}<p class="kicker">Where it's enforced</p><p class="links">{links}</p><ul class="tests">{checks}</ul>
+<div class="gos">{go}</div></div></article>"""
 
 
 def _method(fs: list, s: dict, ownership: dict, rec: dict) -> str:
@@ -296,97 +327,140 @@ def _method(fs: list, s: dict, ownership: dict, rec: dict) -> str:
     approvable = sum(_actor(f) == "approve" for f in fs)
     fields = [(o, fld, r) for o in ("companies", "contacts", "deals") for fld, r in ownership[o].items()]
     own_rows = "".join(
-        f"<tr><td>{OBJECT_LABEL[o]}</td><td>{FIELD_LABEL.get(fld, fld)}</td><td><b>{SYSTEM_LABEL[r['owner']]}</b>"
-        f"</td><td>{_e(r['why'])}</td><td>{SYNC_RULE[r['owner']]}</td></tr>" for o, fld, r in fields)
+        f"<tr><td>{OBJECT_LABEL[o]} · {FIELD_LABEL.get(fld, fld)}</td><td><b>{SYSTEM_LABEL[r['owner']]}</b></td>"
+        f"<td>{_e(r['why'])}</td><td>{SYNC_RULE[r['owner']]}</td></tr>" for o, fld, r in fields)
     hubspot_owned = sum(r["owner"] == "hubspot" for _, _, r in fields)
+    table = (f'<p class="kicker">Who owns each field · {len(fields)} fields</p><div class="scroll"><table class="own-t">'
+             '<thead><tr><th>Field</th><th>Owner</th><th>Why</th><th>Native sync rule</th></tr></thead>'
+             f'<tbody>{own_rows}</tbody></table></div><p class="small">Change the owners to fit the client. “Always use '
+             'Salesforce” copies deletions into HubSpot too, so check for blanks before switching it on. “Two-way” '
+             'means the latest edit wins, whoever made it.</p>')
+    plural = lambda n, word: f"{n} {word}{'' if n == 1 else 's'}"
     steps = [
-        ("Read only what's in scope",
-         "Pull only the records that carry one batch tag, in both systems. The Salesforce batch name must be letters, "
-         "digits, dots, dashes or underscores, so it can't change the query. Empty values are read as blank.",
-         "On a client's org, the diagnostic must not touch anything it wasn't asked to look at.",
-         [("src/crm_reconcile/hubspot.py", "pull"), ("src/crm_reconcile/salesforce.py", "pull")],
-         [(th, "test_pull_reads_back_only_this_batch_in_neutral_terms"),
-          (ts, "test_pull_refuses_a_batch_name_that_could_change_the_query")],
-         f"{rec['companies']} companies, {rec['contacts']} contacts and {rec['deals']} deals in each system."),
-        ("Exact duplicates inside each system: code decides",
-         "Companies with the same website domain, ignoring http, www and the path. Contacts with the same email in any "
-         "case, or the same first and last name at the same company. Matches chain: if A matches B and B matches C, "
-         "that's one group of three. The fix is a merge, proposed and never made by the engine.",
-         "Exact keys are certain and free. A merge can't be undone in either CRM, so a person picks the record "
-         "that survives.",
-         [(eng, "duplicates"), (eng, "domain")],
-         [(te, "test_exact_duplicates_are_found_by_domain_email_or_same_person_at_same_company")],
-         f"{count('duplicate', fuzzy=False)} groups."),
-        ("Near-duplicates: Claude judges, narrowly",
-         f"Only a company with no website, against companies in the same system whose name is at least "
-         f"{NAME_SIMILARITY:.0%} similar once legal suffixes (Inc, LLC, Group…) and punctuation are removed. Claude "
-         f"gets {', '.join(JUDGE_FIELDS)}, each cut at {MAX_FIELD} characters, never an id, and is told the records "
-         f"are data, not instructions. An answer below {CONFIDENCE_BAR:.2f} confidence, or one that can't be read, "
-         "goes to a person. Each pair is asked once and cached.",
-         "Names are where rules break and judgment helps. Asking only about these pairs keeps the cost and the "
-         "client data sent out small.",
-         [(eng, "fuzzy_duplicates"), (jud, "SYSTEM"), (jud, "_fields")],
-         [(te, "test_fuzzy_duplicates_go_to_the_judge_and_only_pairs_missing_a_domain_do"),
-          (te, "test_a_judge_below_the_confidence_bar_sends_the_pair_to_review_not_to_findings"),
-          ("tests/test_judge.py", "test_record_text_is_sent_as_capped_data_never_as_instructions")],
-         f"{j['pairs']} pairs asked, {s['fuzzy']['found']} of {s['fuzzy']['planted']} planted near-duplicates "
-         f"found, {s['review']} sent to a person, ${j['cold']['cost']:.4f}."),
-        ("Pair each record with its twin in the other system",
-         "First by the HubSpot id already stored in Salesforce. Then companies by domain and contacts by email; deals "
-         "by their paired company plus the deal name. If a key matches several records, the pair that agrees on the "
-         "most owned fields wins. A pair found by domain or email gets a fix that writes the HubSpot id into "
-         "Salesforce. A record with no twin is “in one system only”, unless it's already a copy in a duplicate group; "
-         "a person decides whether to create it.",
-         "The id is the key that lasts. Domains and emails change, so they're how you find a pair, not how you "
-         "keep it.",
-         [(eng, "pair"), (eng, "one_system_only")],
-         [(te, "test_pairs_matched_by_domain_or_email_but_not_linked_get_a_link_fix_with_the_hubspot_id"),
-          (te, "test_records_in_one_system_only_are_found_and_duplicate_copies_are_not_counted_again")],
-         f"{s['links_proposed']} pairs to link, {count('one_system_only')} records in one system only."),
-        ("Compare only the fields someone owns",
-         "Every field both systems hold has one owner, written down with the reason (table below). Only those fields "
-         "are compared: phones by their last 10 digits, text ignoring case and spaces. On a difference, the fix copies "
-         "the owner's value over the other. If the owner's value is blank, the bulk run doesn't blank the other side; "
-         "a person has to name that fix. Lifecycle stage lives only in HubSpot and is never compared.",
-         "One owner per field ends the record-by-record argument. HubSpot's native sync can enforce the "
-         f"Salesforce-owned fields (“Always use Salesforce”) but has no rule where HubSpot always wins, so the "
-         f"{hubspot_owned} HubSpot-owned fields need a check outside it.",
-         [(eng, "field_conflicts"), (eng, "_same")],
-         [(te, "test_field_conflicts_are_found_exactly_and_the_fix_copies_the_owners_value")],
-         f"{count('field_conflict')} fields that disagree."),
-        ("Contacts with no company, and deals past their date",
-         "A paired contact with no company on one side is attached to the company the other system links it to, "
-         "through the company pairs from step 4. If neither side has one, a person picks. A deal in an open stage "
-         f"({', '.join(OPEN_STAGES)}) whose close date is before the run date, in either system, goes to its owner. "
-         "The engine never changes it.",
-         "The other system usually knows the company already. Only the rep knows whether a deal is still alive.",
-         [(eng, "orphan_contacts"), (eng, "stale_deals")],
-         [(te, "test_contacts_without_a_company_get_linked_to_the_company_the_other_system_has"),
-          (te, "test_open_deals_past_their_close_date_are_flagged_for_their_owner_not_auto_fixed")],
-         f"{count('orphan_contact')} contacts without a company, {count('stale')} stale deals."),
-        ("Write only what a person approved, and only if nothing changed",
-         "Field fixes, links and company attachments are written after a person approves them, one by one or as a "
-         "batch of field fixes and links that blanks nothing. Merges, creates and stale deals are never written by "
-         "the engine. Before each write it reads the live value: if it already matches, nothing is written; if "
-         "it's no longer the value the diagnosis saw, nothing is written and a person looks again. Salesforce writes "
-         "go through the duplicate rules like any user's.",
-         "A finding is a snapshot. This stops an old finding from overwriting a rep's newer edit, and it makes a "
-         "second run write nothing.",
-         [("src/crm_reconcile/salesforce.py", "apply"), ("src/crm_reconcile/hubspot.py", "apply"),
-          ("src/crm_reconcile/__main__.py", "SAFE_KINDS")],
-         [(ts, "test_apply_leaves_a_changed_value_and_never_overrides_the_duplicate_rules"),
-          (th, "test_apply_writes_a_field_fix_once_and_a_second_apply_writes_nothing"),
-          (ts, "test_apply_refuses_fixes_a_person_must_make")],
-         f"{approvable} fixes for approval; {len(fs) - approvable} left to a person."),
+        dict(tag="Read", title="Read only what's in scope", metric=f"{sum(rec.values()):,}",
+             caption="records per system", person=False, note="Read-only. Writes nothing.",
+             short="Pull the records that carry one batch tag. The tag can't change the query.",
+             rule="Pull only the records that carry one batch tag, in both systems. The Salesforce batch name must be "
+                  "letters, digits, dots, dashes or underscores, so it can't change the query. Empty values are read "
+                  "as blank.",
+             why="On a client's org, the diagnostic must not touch anything it wasn't asked to look at.",
+             result=f"{rec['companies']} companies, {rec['contacts']} contacts and {rec['deals']} deals in each system.",
+             code=[("src/crm_reconcile/hubspot.py", "pull"), ("src/crm_reconcile/salesforce.py", "pull")],
+             tests=[(th, "test_pull_reads_back_only_this_batch_in_neutral_terms"),
+                    (ts, "test_pull_refuses_a_batch_name_that_could_change_the_query")], go=[], extra=""),
+        dict(tag="Find · code", title="Exact duplicates", metric=count("duplicate", fuzzy=False),
+             caption="duplicate groups", person=True, note="A person picks the survivor",
+             short="Same domain, same email, or same name at the same company.",
+             rule="Companies with the same website domain, ignoring http, www and the path. Contacts with the same "
+                  "email in any case, or the same first and last name at the same company. Matches chain: if A matches "
+                  "B and B matches C, that's one group of three. The fix is a merge, proposed and never made by the "
+                  "engine.",
+             why="Exact keys are certain and free. A merge can't be undone in either CRM, so a person picks the record "
+                 "that survives.",
+             result=f"{plural(count('duplicate', fuzzy=False), 'group')} of exact duplicates.",
+             code=[(eng, "duplicates"), (eng, "domain")],
+             tests=[(te, "test_exact_duplicates_are_found_by_domain_email_or_same_person_at_same_company")],
+             go=[("duplicate", "duplicates")], extra=""),
+        dict(tag="Find · Claude", title="Near-duplicates", metric=f"{s['fuzzy']['found']}/{s['fuzzy']['planted']}",
+             caption=f"found · ${j['cold']['cost']:.2f}", person=True,
+             note=f"Under {CONFIDENCE_BAR:.2f} sure → a person",
+             short=f"Only no-website companies with a ≥{NAME_SIMILARITY:.0%} name match. Claude never sees an id.",
+             rule=f"Only a company with no website, against companies in the same system whose name is at least "
+                  f"{NAME_SIMILARITY:.0%} similar once legal suffixes (Inc, LLC, Group…) and punctuation are removed. "
+                  f"Claude gets {', '.join(JUDGE_FIELDS)}, each cut at {MAX_FIELD} characters, never an id, and is "
+                  f"told the records are data, not instructions. An answer below {CONFIDENCE_BAR:.2f} confidence, or "
+                  "one that can't be read, goes to a person. Each pair is asked once and cached.",
+             why="Names are where rules break and judgment helps. Asking only about these pairs keeps the cost and the "
+                 "client data sent out small.",
+             result=f"{j['pairs']} pairs asked, {s['fuzzy']['found']} of {s['fuzzy']['planted']} planted "
+                    f"near-duplicates found, {s['review']} sent to a person, ${j['cold']['cost']:.4f}.",
+             code=[(eng, "fuzzy_duplicates"), (jud, "SYSTEM"), (jud, "_fields")],
+             tests=[(te, "test_fuzzy_duplicates_go_to_the_judge_and_only_pairs_missing_a_domain_do"),
+                    (te, "test_a_judge_below_the_confidence_bar_sends_the_pair_to_review_not_to_findings"),
+                    ("tests/test_judge.py", "test_record_text_is_sent_as_capped_data_never_as_instructions")],
+             go=[], extra=""),
+        dict(tag="Pair", title="Pair twins across systems", metric=s["links_proposed"], caption="pairs to link",
+             person=True, note=f"{count('one_system_only')} with no twin → a person",
+             short="HubSpot id first. Domain or email finds a pair; the id keeps it.",
+             rule="First by the HubSpot id already stored in Salesforce. Then companies by domain and contacts by "
+                  "email; deals by their paired company plus the deal name. If a key matches several records, the "
+                  "pair that agrees on the most owned fields wins. A pair found by domain or email gets a fix that "
+                  "writes the HubSpot id into Salesforce. A record with no twin is “in one system only”, unless it's "
+                  "already a copy in a duplicate group; a person decides whether to create it.",
+             why="The id is the key that lasts. Domains and emails change, so they're how you find a pair, not how "
+                 "you keep it.",
+             result=f"{s['links_proposed']} pairs to link, {count('one_system_only')} records in one system only.",
+             code=[(eng, "pair"), (eng, "one_system_only")],
+             tests=[(te, "test_pairs_matched_by_domain_or_email_but_not_linked_get_a_link_fix_with_the_hubspot_id"),
+                    (te, "test_records_in_one_system_only_are_found_and_duplicate_copies_are_not_counted_again")],
+             go=[("one_system_only", "records in one system only")], extra=""),
+        dict(tag="Compare", title="Compare owned fields only", metric=count("field_conflict"),
+             caption="fields disagree", person=True, note="Owner blank → a person",
+             short="Each shared field has one owner. The owner's value wins. A blank never overwrites.",
+             rule="Every field both systems hold has one owner, written down with the reason (table below). Only those "
+                  "fields are compared: phones by their last 10 digits, text ignoring case and spaces. On a "
+                  "difference, the fix copies the owner's value over the other. If the owner's value is blank, the "
+                  "bulk run doesn't blank the other side; a person has to name that fix. Lifecycle stage lives only "
+                  "in HubSpot and is never compared.",
+             why="One owner per field ends the record-by-record argument. HubSpot's native sync can enforce the "
+                 "Salesforce-owned fields (“Always use Salesforce”) but has no rule where HubSpot always wins, so the "
+                 f"{hubspot_owned} HubSpot-owned fields need a check outside it.",
+             result=f"{count('field_conflict')} fields that disagree.",
+             code=[(eng, "field_conflicts"), (eng, "_same")],
+             tests=[(te, "test_field_conflicts_are_found_exactly_and_the_fix_copies_the_owners_value")],
+             go=[("field_conflict", "fields that disagree")], extra=table),
+        dict(tag="Flag", title="Orphans and stale deals", metric=f"{count('orphan_contact')} · {count('stale')}",
+             caption="orphans · stale deals", person=True, note="Stale deal → its owner",
+             short="A contact with no company gets the one the other system knows. Past-due open deals go to the rep.",
+             rule="A paired contact with no company on one side is attached to the company the other system links it "
+                  "to, through the company pairs from step 4. If neither side has one, a person picks. A deal in an "
+                  f"open stage ({', '.join(OPEN_STAGES)}) whose close date is before the run date, in either system, "
+                  "goes to its owner. The engine never changes it.",
+             why="The other system usually knows the company already. Only the rep knows whether a deal is still "
+                 "alive.",
+             result=f"{count('orphan_contact')} contacts without a company, {count('stale')} stale deals.",
+             code=[(eng, "orphan_contacts"), (eng, "stale_deals")],
+             tests=[(te, "test_contacts_without_a_company_get_linked_to_the_company_the_other_system_has"),
+                    (te, "test_open_deals_past_their_close_date_are_flagged_for_their_owner_not_auto_fixed")],
+             go=[("orphan_contact", "contacts with no company"), ("stale", "stale deals")], extra=""),
+        dict(tag="Write", title="Write only what's approved", metric=approvable, caption="fixes ready to approve",
+             person=True, note=f"{len(fs) - approvable} left to a person",
+             short="Re-read the live value first. Changed since the diagnosis? Skip it. A second run writes nothing.",
+             rule="Field fixes, links and company attachments are written after a person approves them, one by one or "
+                  "as a batch of field fixes and links that blanks nothing. Merges, creates and stale deals are never "
+                  "written by the engine. Before each write it reads the live value: if it already matches, nothing "
+                  "is written; if it's no longer the value the diagnosis saw, nothing is written and a person looks "
+                  "again. Salesforce writes go through the duplicate rules like any user's.",
+             why="A finding is a snapshot. This stops an old finding from overwriting a rep's newer edit, and it makes "
+                 "a second run write nothing.",
+             result=f"{approvable} fixes for approval; {len(fs) - approvable} left to a person.",
+             code=[("src/crm_reconcile/salesforce.py", "apply"), ("src/crm_reconcile/hubspot.py", "apply"),
+                   ("src/crm_reconcile/__main__.py", "SAFE_KINDS")],
+             tests=[(ts, "test_apply_leaves_a_changed_value_and_never_overrides_the_duplicate_rules"),
+                    (th, "test_apply_writes_a_field_fix_once_and_a_second_apply_writes_nothing"),
+                    (ts, "test_apply_refuses_fixes_a_person_must_make")],
+             go=[("issues", "findings")], extra=""),
     ]
-    out = "".join(_step(i, *x) for i, x in enumerate(steps, start=1))
-    table = (f'<details class="take"><summary>The field ownership table <span>{len(fields)} fields, with the native '
-             'sync rule for each</span></summary><p>Change the owners to fit the client. “Always use Salesforce” copies '
-             'deletions into HubSpot too, so check for blanks before switching it on. “Two-way” means the latest edit '
-             'wins, whoever made it.</p><div class="scroll"><table class="own-t"><thead><tr><th>Object</th><th>Field'
-             '</th><th>Owner</th><th>Why</th><th>Native sync rule</th></tr></thead><tbody>'
-             f'{own_rows}</tbody></table></div></details>')
-    return out + table
+    legend = ('<aside class="legend"><p class="kicker">How to read</p><p><span class="ring"></span>Runs on its own</p>'
+              '<p><span class="dash"></span>A person decides</p><p class="small">Click a step for the rule, the why, '
+              'the code and the test that holds it.</p></aside>')
+    return "".join(_step(i, x) for i, x in enumerate(steps, start=1)) + legend
+
+
+def _checklist() -> str:
+    rows = "".join(
+        f'<div class="check"><span class="box" aria-hidden="true"></span><div class="what"><b>{_e(c["label"])}</b>'
+        f'<span>{_e(c["why"])}</span></div><div class="soql"><pre>{_e(c["soql"])}</pre>'
+        f'<button class="copy" data-label="Copy">Copy</button></div><p class="hs"><span class="lbl">HubSpot</span>'
+        f'{_e(c["hubspot"])}</p><p class="n" title="Rows on the test org">{c["test_org"]}</p></div>' for c in ORG_CHECKS)
+    return f"""<section class="checklist" aria-labelledby="checklist-h">
+<div class="sec-head"><div><p class="kicker accent">Checklist · run this on your org</p>
+<h2 id="checklist-h">Eight queries, fifteen minutes, nothing written.</h2></div>
+<p class="where">Paste in Setup → Developer Console → Query Editor<br>or <code>sf data query -q "…"</code></p></div>
+<div class="cols" aria-hidden="true"><span></span><span>Check · why it hurts</span><span>Salesforce · SOQL</span>
+<span>HubSpot · same check</span><span>Test org</span></div>{rows}
+<p class="small">Each query only reads. The last column is what it returned on my test org
+(<a href="{REPO}docs/proof/org-checks.md">run log</a>); any rows on yours are records to look at.</p></section>"""
 
 
 def render(findings: dict, s: dict, ownership: dict, local: bool = False) -> str:
@@ -396,62 +470,57 @@ def render(findings: dict, s: dict, ownership: dict, local: bool = False) -> str
     total = sum(sum(r.values()) for r in findings["records"].values())
     issues = [f for f in fs if f["type"] in ISSUE_TYPES]
     rows = "".join(_row(f, ownership, s["matches"], local) for f in fs)
-    checks = "".join(f"<div class=\"check\"><b>{label}</b><button class=\"copy\">Copy</button>"
-                     f"<pre>{_e(soql)}</pre></div>" for label, soql in ORG_CHECKS)
     mode = ("<p class=\"mode local\">Local mode: Approve writes to the live systems through the same checks as "
             "<code>apply</code>.</p>" if local else "")
+    cell = lambda label, value, wide="": f'<div class="cell{wide}"><span>{label}</span><b>{value}</b></div>'
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>HubSpot ↔ Salesforce: a diagnostic method</title>
-<style>{CSS}</style></head><body><main>
-<header>
-<p class="eyebrow">Diagnostic method · HubSpot ↔ Salesforce · run on synthetic data</p>
-<h1>How I'd find where HubSpot and Salesforce disagree, and who fixes what.</h1>
-<p class="lede">Seven steps, in the order they run. Each one states the rule, why it's that rule, and what it found
-on a test book of two CRMs that drifted apart. Open “Where it's enforced” under any step to see the code and the
-test that holds it to that rule.</p>{mode}</header>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap">
+<style>{CSS}{SHEET_CSS}</style></head><body class="sheet"><main>
+<header class="top"><div class="title">
+<p class="kicker">Method sheet · HubSpot ↔ Salesforce hygiene</p>
+<h1>Where two CRMs disagree, and who fixes what.</h1>
+<p class="lede">A checklist to run on your own org, then the seven checks my tool runs, in order.
+<b>Blue</b> runs on its own. <b class="red">Redline</b> waits for a person.</p>{mode}</div>
+<div class="block" aria-label="Title block">{cell("Dwg no.", "CRM-RECONCILE")}{cell("Run", _e(findings['generated_at'][:10]))}
+{cell("Scale · per system", f"{rec['companies']} companies · {rec['contacts']} contacts · {rec['deals']} deals", " wide")}
+{cell("Data", "Synthetic")}{cell("Score", f'<a href="{REPO}docs/proof/score.md">{s["found"]} of {s["planted"]} found</a>')}</div>
+</header>
 
-<section class="method">{_method(fs, s, ownership, rec)}</section>
+{_checklist()}
 
-<section><h2>How I know it works</h2><ul class="evidence">
-<li><b>Planted problems.</b> I loaded the same book into both systems and planted {s['planted']} problems across
-five types, plus {s['decoys']} look-alikes that are fine. The run found {s['found']} of {s['planted']}, flagged
-{len(s['false_flags'])} records that weren't planted, and {len(s['decoys_flagged'])} of the look-alikes.
-<a href="{REPO}docs/proof/score.md">Score</a> · <a href="{REPO}data/answer_key.json">answer key</a></li>
-<li><b>Writing twice.</b> The first live pass of the approved fixes wrote 171 of them. The second found all 171
-already set and wrote nothing.</li>
-<li><b>Tests.</b> Each step above is tested against stand-in HubSpot, Salesforce and Claude servers, so the rules hold
-without the live systems.</li></ul>
-<p class="hint">This proves the steps do what they say. It doesn't predict what they'd find in a real org.</p></section>
+<section class="method" aria-label="The seven checks">{_method(fs, s, ownership, rec)}</section>
 
-<section><h2>What Salesforce does on its own</h2>
-<p class="prose">Before building anything, I configured what Salesforce offers: matching rules on company name or
-website and on email, duplicate rules, and a rule that a new contact needs an account
-(<a href="{REPO}salesforce">the setup, deployable</a>). They catch duplicates inside Salesforce at the moment of
-saving. They can't see HubSpot, so they can't find a record missing from one side or a field the two systems
-disagree on. That's the part left to build.</p>
-<p class="prose">One thing to check in any org: the duplicate rules are set to warn. In the browser, a rep can save
-anyway. Through the API, the save is refused unless the caller says to save regardless. The fuzzy name rule refused
-a legitimate company with its own website (<a href="{REPO}docs/proof/salesforce-rules.md">proof</a>). Test a rule
-on a company that isn't a duplicate, through the API, before your integrations write through it.</p></section>
-
-<section class="limits"><h2>What this doesn't cover</h2>
-<ul><li><b>Leads.</b> It models accounts, contacts and opportunities, not the Salesforce Lead object.</li>
-<li><b>The native connector.</b> It wasn't installed here. In a real org I'd start there: whether HubSpot contacts
-arrive as Leads or Contacts, which segment is allowed to sync, and the rule on each field.</li>
-<li><b>Real mess.</b> The data is synthetic, {total:,} records across both systems, and I planted the problems myself.</li></ul>
+<section class="notes">
+<div><p class="kicker">Note A · Salesforce on its own</p><p>I set up what Salesforce offers first: matching and duplicate
+rules, and a rule that a new contact needs an account (<a href="{REPO}salesforce">deployable</a>). They can't see
+HubSpot. And they warn in the browser but refuse the same save through the API, unless the caller says
+<code>allowSave</code> (<a href="{REPO}docs/proof/salesforce-rules.md">proof</a>). Test a rule through the API before
+your integrations write through it.</p></div>
+<div><p class="kicker">Note B · How I know it works</p><p>{s['planted']} problems planted across five types, plus
+{s['decoys']} look-alikes that are fine. Found {s['found']} of {s['planted']}, {len(s['false_flags'])} records flagged
+that weren't planted, {len(s['decoys_flagged'])} look-alikes flagged. Every step is tested against stand-in HubSpot,
+Salesforce and Claude servers.</p></div>
+<div><p class="kicker">Note C · Not covered</p><p>Salesforce Leads. The native connector's own settings: whether
+contacts arrive as Leads or Contacts, which segment syncs. Real mess: the data is synthetic, {total:,} records, with
+the drift planted by me.</p></div>
+<div><p class="kicker">Note D · Run it on your book</p><p>Two CSV exports, no keys, nothing written back.</p>
+<pre class="cmd">python -m crm_reconcile diagnose-files ./exports</pre></div>
 </section>
 
-<details class="take"><summary>Four checks to run on your own Salesforce org <span>read-only</span></summary>
-<p>Paste each into the Developer Console's Query Editor. Any rows returned are records to look at.</p>{checks}</details>
 <details id="findings"{" open" if local else ""}><summary>All {len(fs)} findings from the test run</summary>
 <p class="hint">{len(issues)} problems, plus {s['links_proposed']} records that exist in both systems but aren't
-paired by id yet. {rec['companies']} companies, {rec['contacts']} contacts and {rec['deals']} deals per system.</p>
+paired by id yet.</p>
 {_findings_list(fs, rows)}</details>
 
-<footer>No real company or person appears here. Run of {_e(findings['generated_at'][:10])}, judge model
-<code>{_e(j['model'])}</code>. <a href="{REPO.removesuffix('blob/master/')}">Code</a></footer>
-</main><script>{JS}</script></body></html>
+<footer><span>No real company or person appears here. Judge model <code>{_e(j['model'])}</code>.</span>
+<a href="{REPO.removesuffix('blob/master/')}">Code and tests ↗</a></footer>
+</main>
+<dialog id="drawer" aria-labelledby="drawer-h"><button class="close" aria-label="Close">Esc ✕</button>
+<div class="drawer-body"></div></dialog>
+<script>{JS}</script></body></html>
 """
 
 
@@ -631,6 +700,110 @@ h1{font-size:25px}.row>summary{grid-template-columns:44px 1fr}.row>summary .wher
 .recs{display:block;overflow-x:auto}.take>summary span{display:block;margin:0}}
 """
 
+SHEET_CSS = """
+body.sheet{color-scheme:dark;--bg:#0F2E4F;--surface:#16395F;--line:rgba(233,239,245,.22);--text:#E9EFF5;
+--muted:#9FBEDC;--accent:#F2C14E;--accent-soft:rgba(233,239,245,.08);--good:#7FD1A8;--good-soft:rgba(127,209,168,.14);
+--warn:#FF7566;--warn-soft:rgba(255,91,74,.14);--chalk:#E9EFF5;--faint:#B9CFE4;--red:#FF6B5B;--hi:#F2C14E;
+--mono:"JetBrains Mono",ui-monospace,Menlo,monospace;--sans:"Inter Tight",-apple-system,"Segoe UI",Roboto,sans-serif;
+background-color:var(--bg);font:16px/1.5 var(--sans);color:var(--chalk);
+background-image:linear-gradient(rgba(233,239,245,.06) 1px,transparent 1px),
+linear-gradient(90deg,rgba(233,239,245,.06) 1px,transparent 1px),linear-gradient(rgba(233,239,245,.025) 1px,transparent 1px),
+linear-gradient(90deg,rgba(233,239,245,.025) 1px,transparent 1px);background-size:96px 96px,96px 96px,24px 24px,24px 24px}
+.sheet main{max-width:1360px;margin:24px auto;padding:44px 48px 32px;border:1.5px solid var(--chalk);
+outline:1px solid rgba(233,239,245,.35);outline-offset:6px}
+.sheet a{color:var(--chalk);text-decoration-color:rgba(233,239,245,.45);text-underline-offset:3px}
+.sheet a:hover{text-decoration-color:var(--hi)}
+.sheet code,.sheet pre{font-family:var(--mono);font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0}
+.sheet code{background:rgba(7,22,40,.5);color:var(--chalk);font-size:.85em}
+.kicker{font:12px/1.4 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin:0 0 10px}
+.kicker.accent{color:var(--hi)}.small{font-size:14px;color:var(--faint);margin:12px 0 0}
+.top{display:flex;justify-content:space-between;align-items:flex-end;gap:48px}
+.top h1{font:800 56px/1.04 var(--sans);letter-spacing:-.025em;margin:0 0 14px;max-width:760px}
+.top .lede{font-size:18px;color:var(--faint);max-width:680px;margin:0}.top .lede b{color:var(--chalk)}
+.top .lede b.red,.red{color:var(--red)}
+.block{display:grid;grid-template-columns:1fr 1fr;width:440px;flex-shrink:0;border:1.5px solid var(--chalk)}
+.cell{padding:9px 12px;border-bottom:1px solid rgba(233,239,245,.45);display:flex;flex-direction:column;gap:3px}
+.cell:nth-child(odd):not(.wide){border-right:1px solid rgba(233,239,245,.45)}.cell.wide{grid-column:1/-1}
+.cell:nth-last-child(-n+2){border-bottom:0}
+.cell span{font:10px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.cell b{font:600 14px var(--mono)}
+.checklist,.method,.notes{margin-top:44px}
+.checklist{border-top:1.5px solid var(--chalk);padding-top:28px}
+.sec-head{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;margin-bottom:18px}
+.sec-head h2{font:800 34px/1.1 var(--sans);letter-spacing:-.02em;margin:0}
+.sec-head .where{font:13px/1.6 var(--mono);color:var(--faint);text-align:right;margin:0}
+.cols,.check{display:grid;grid-template-columns:22px 320px minmax(0,1fr) 250px 70px;gap:24px;align-items:start}
+.cols{padding:8px 0;border-bottom:1px solid rgba(233,239,245,.45);font:10px var(--mono);letter-spacing:.14em;
+text-transform:uppercase;color:var(--muted)}.cols span:last-child{text-align:right}
+.check{padding:16px 0;border-bottom:1px dashed rgba(233,239,245,.22)}
+.check .box{width:18px;height:18px;border:1.5px solid var(--chalk);margin-top:3px;cursor:pointer}
+.check.done .box{background:var(--hi);border-color:var(--hi)}.check.done .what b{text-decoration:line-through}
+.what{display:flex;flex-direction:column;gap:4px}.what b{font-size:16px}.what span{font-size:14px;color:var(--faint)}
+.soql{display:flex;gap:10px;align-items:flex-start;background:rgba(7,22,40,.5);padding:10px 12px}
+.soql pre{flex:1;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12.5px;line-height:1.5;background:none}
+.sheet .copy{background:none;border:1px solid rgba(242,193,78,.6);color:var(--hi);font:600 11px var(--mono);
+letter-spacing:.1em;text-transform:uppercase;padding:3px 8px;border-radius:0;flex-shrink:0}
+.hs{margin:0;font-size:14px;color:var(--faint)}.hs .lbl{display:none}
+.check .n{margin:0;text-align:right;font:800 24px/1 var(--sans)}
+.method{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.sheet .mstep{position:relative;display:flex;flex-direction:column;gap:10px;min-height:250px;padding:20px 20px 18px;
+background:rgba(15,46,79,.6);border:1px solid rgba(233,239,245,.45);border-radius:0;transition:border-color .15s,background .15s}
+.sheet .mstep:hover,.sheet .mstep.on{border-color:var(--hi);background:var(--surface)}
+.mstep .open{position:absolute;inset:0;background:none;border:0;cursor:pointer;z-index:1}
+.mstep .open:focus-visible{outline:2px solid var(--hi);outline-offset:3px}
+.mstep .tag{display:flex;align-items:center;gap:10px;margin:0;font:12px var(--mono);letter-spacing:.16em;
+text-transform:uppercase;color:var(--muted)}
+.sheet .mstep .n{width:28px;height:28px;border-radius:50%;border:1.5px solid var(--chalk);background:none;
+display:grid;place-items:center;font:700 13px var(--mono);color:var(--chalk);letter-spacing:0}
+.sheet .mstep h3{font:700 21px/1.25 var(--sans);letter-spacing:-.01em;margin:0}
+.sheet .mstep .short{font-size:15px;line-height:1.45;color:var(--faint);margin:0;flex:1}
+.metric{margin:0;border-top:1px dashed rgba(233,239,245,.3);padding-top:12px;font:13px var(--mono);color:var(--muted)}
+.metric b{font:800 34px/1 var(--sans);letter-spacing:-.02em;color:var(--chalk);margin-right:8px}
+#step-7 .metric b{color:var(--hi)}
+.redline,.blueline{margin:0;font:13px/1.4 var(--mono);display:flex;gap:8px;align-items:baseline}
+.redline{color:var(--red)}.blueline{color:var(--muted)}
+.redline::before,.blueline::before{content:"";width:14px;height:2px;background:currentColor;flex-shrink:0;transform:translateY(-4px)}
+.legend{border:1px dashed rgba(233,239,245,.35);padding:20px;display:flex;flex-direction:column;gap:12px}
+.legend p{margin:0;display:flex;gap:10px;align-items:center}.legend .small{margin-top:auto}
+.ring{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--chalk)}.dash{width:20px;height:2px;background:var(--red)}
+.notes{display:grid;grid-template-columns:repeat(4,1fr);gap:32px;border-top:1.5px solid var(--chalk);padding-top:24px}
+.notes p{margin:0;font-size:15px;line-height:1.5}.notes .kicker{margin-bottom:8px}
+.cmd{margin:10px 0 0;padding:8px 10px;border:1px dashed rgba(233,239,245,.45);font-size:12.5px;white-space:pre-wrap}
+.sheet #findings{margin-top:32px;background:none;border:1.5px solid rgba(233,239,245,.45);border-radius:0}
+.sheet #findings>summary{font:600 13px var(--mono);letter-spacing:.1em;text-transform:uppercase}
+.sheet .row{border-radius:0}.sheet .chip{border-radius:0;font-family:var(--mono);font-size:12px}
+.sheet .chip.on,.sheet .approve{color:#0F2E4F}.sheet .approve{border-radius:0}
+.sheet .badge{background:none}.sheet input[type=search]{border-radius:0}
+.sheet footer{display:flex;justify-content:space-between;gap:16px;font:12px var(--mono);letter-spacing:.06em;color:var(--muted)}
+#drawer{position:fixed;inset:0 0 0 auto;margin:0;height:100%;max-height:none;width:min(760px,100%);
+background:var(--surface);color:var(--chalk);border:0;border-left:1.5px solid var(--hi);padding:0;overflow-y:auto;
+box-shadow:-24px 0 48px rgba(5,18,34,.55)}
+.drawer-body{padding:40px 44px;min-height:100%}
+#drawer::backdrop{background:rgba(7,22,40,.35)}
+#drawer .close{position:absolute;top:36px;right:40px;background:none;border:0;color:var(--muted);font:13px var(--mono)}
+#drawer .kicker{color:var(--hi)}#drawer h2{font:800 34px/1.1 var(--sans);letter-spacing:-.02em;margin:0 0 24px;padding-right:70px}
+#drawer dl{display:grid;grid-template-columns:96px 1fr;gap:14px 16px;margin:0 0 28px}
+#drawer dt{font:11px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--muted);padding-top:4px}
+#drawer dd{margin:0;font-size:16px;line-height:1.55}
+#drawer .own-t{background:none;border:1px solid rgba(233,239,245,.45);border-radius:0;font-size:13px}
+#drawer .own-t th{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase}
+#drawer .links{font:13px var(--mono);margin:0 0 8px}#drawer .tests{margin:0 0 24px;padding:0;list-style:none}
+#drawer .tests li{font:12.5px var(--mono);overflow-wrap:anywhere;margin-bottom:4px}
+#drawer .tests li::before{content:"✓  ";color:var(--good)}#drawer .tests a{color:var(--faint)}
+#drawer .small{margin-bottom:28px}
+.gos{display:flex;flex-wrap:wrap;gap:10px}.go{background:var(--hi);color:#0F2E4F;border:0;font:600 13px var(--mono);padding:10px 14px}
+@media (max-width:1180px){.method{grid-template-columns:repeat(2,1fr)}.notes{grid-template-columns:1fr 1fr}
+.top{flex-direction:column;align-items:stretch}.block{width:100%}
+.cols{display:none}.check{grid-template-columns:22px minmax(0,1fr) 60px;gap:8px 16px}
+.check .soql,.check .hs{grid-column:2/3}.check .n{grid-column:3;grid-row:1}.hs .lbl{display:inline;font:10px var(--mono);
+letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-right:8px}}
+@media (max-width:720px){.sheet main{margin:0;padding:24px 18px;outline:0;border:0}.top h1{font-size:38px}
+.sec-head{flex-direction:column;align-items:flex-start}.sec-head .where{text-align:left}.sec-head h2{font-size:28px}
+.method,.notes{grid-template-columns:1fr}.sheet .mstep{min-height:0}.drawer-body{padding:28px 22px}#drawer dl{grid-template-columns:1fr}
+.sheet footer{flex-direction:column}}
+@media (prefers-reduced-motion:reduce){.sheet .mstep{transition:none}}
+"""
+
 JS = """
 (() => {
   const rows = [...document.querySelectorAll('#list .row')];
@@ -650,10 +823,32 @@ JS = """
   chips.forEach(b => b.addEventListener('click', () => { state.type = b.dataset.filterType; apply(); }));
   document.getElementById('q').addEventListener('input', e => { state.q = e.target.value.trim().toLowerCase(); apply(); });
   document.querySelectorAll('.copy').forEach(b => b.addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(b.nextElementSibling.textContent); b.textContent = 'Copied'; }
+    try { await navigator.clipboard.writeText(b.parentElement.querySelector('pre').textContent); b.textContent = 'Copied'; }
     catch (e) { b.textContent = 'Select and copy'; }
-    setTimeout(() => b.textContent = 'Copy', 1500);
+    setTimeout(() => b.textContent = b.dataset.label || 'Copy', 1500);
   }));
+  document.querySelectorAll('.check .box').forEach(x => x.addEventListener('click', () =>
+    x.closest('.check').classList.toggle('done')));
+  const drawer = document.getElementById('drawer');
+  if (drawer) {
+    let card = null;
+    const shut = () => drawer.open && drawer.close();
+    drawer.addEventListener('close', () => { if (card) { card.classList.remove('on'); card.querySelector('.open').focus(); } });
+    drawer.querySelector('.close').addEventListener('click', shut);
+    drawer.addEventListener('click', e => { if (e.target === drawer) shut(); });
+    document.querySelectorAll('.mstep .open').forEach(b => b.addEventListener('click', () => {
+      card = b.closest('.mstep'); card.classList.add('on');
+      drawer.querySelector('.drawer-body').innerHTML = card.querySelector('.detail').innerHTML;
+      drawer.showModal(); drawer.scrollTop = 0;
+    }));
+    drawer.addEventListener('click', e => {
+      const go = e.target.closest('[data-go]'); if (!go) return;
+      card = null; shut();
+      const all = document.getElementById('findings'); all.open = true;
+      document.querySelector(`[data-filter-type="${go.dataset.go}"]`)?.click();
+      all.scrollIntoView({behavior: 'smooth'});
+    });
+  }
   const token = location.hash.startsWith('#key=') ? location.hash.slice(5) : '';
   if (token) history.replaceState(null, '', location.pathname);
   const approves = document.querySelectorAll('[data-approve]');
