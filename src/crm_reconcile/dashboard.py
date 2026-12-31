@@ -22,6 +22,17 @@ OBJECT_LABEL = {"companies": "Company", "contacts": "Contact", "deals": "Deal"}
 FIELD_LABEL = {"name": "Name", "phone": "Phone", "industry": "Industry", "employees": "Employees", "city": "City",
                "first_name": "First name", "last_name": "Last name", "title": "Title", "amount": "Amount",
                "stage": "Stage", "close_date": "Close date"}
+SYNC_RULE = {"salesforce": "Always use Salesforce", "hubspot": "None fits. Two-way is the closest"}
+ORG_CHECKS = (  # read-only SOQL a reader can run on any Salesforce org
+    ("Accounts sharing a website",
+     "SELECT Website, COUNT(Id) FROM Account WHERE Website != null GROUP BY Website HAVING COUNT(Id) > 1"),
+    ("Contacts sharing an email",
+     "SELECT Email, COUNT(Id) FROM Contact WHERE Email != null GROUP BY Email HAVING COUNT(Id) > 1"),
+    ("Contacts with no account", "SELECT Id, Name, Email FROM Contact WHERE AccountId = null"),
+    ("Open deals past their close date",
+     "SELECT Id, Name, StageName, CloseDate, Owner.Name FROM Opportunity "
+     "WHERE IsClosed = false AND CloseDate < TODAY ORDER BY CloseDate"),
+)
 
 
 def _e(value) -> str:
@@ -101,8 +112,7 @@ def _row(f: dict, ownership: dict, matches: dict, local: bool) -> str:
     else:
         action = "<span class=\"muted\">Left to a person: the engine never applies this kind of fix.</span>"
     reason = "" if f.get("fuzzy") or f["type"] == "field_conflict" else f"<p>{_e(f['reason'])}</p>"  # the fix says it
-    return f"""<details class="row" id="{_e(f['id'])}" data-type="{_e(f['type'])}" data-system="{_e(f['system'])}"
- data-actor="{actor}" data-fuzzy="{'1' if f.get('fuzzy') else '0'}">
+    return f"""<details class="row" id="{_e(f['id'])}" data-type="{_e(f['type'])}">
 <summary><span class="mono muted">{_e(f['id'])}</span><span class="badge">{TYPE_LABEL[f['type']]}</span>
 <span class="name">{_title(f)}</span><span class="where">{OBJECT_LABEL[f['object']]} · {SYSTEM_LABEL[f['system']]}</span>
 <span class="act {actor}">{'Fix ready' if actor == 'approve' else 'Person decides'}</span></summary>
@@ -111,97 +121,138 @@ def _row(f: dict, ownership: dict, matches: dict, local: bool) -> str:
 <div class="foot">{planted}<span class="grow"></span>{action}</div></div></details>"""
 
 
-def _bars(s: dict, findings: list) -> str:
-    top = max(v["planted"] for v in s["per_type"].values()) or 1
-    out = []
-    for t in ISSUE_TYPES:
-        v = s["per_type"][t]
-        split = {k: sum(1 for f in findings if f["type"] == t and f["system"] == k)
-                 for k in ("hubspot", "salesforce", "both")}
-        tip = " · ".join(f"{SYSTEM_LABEL[k]} {n}" for k, n in split.items() if n)
-        out.append(f"""<button class="bar" data-filter-type="{t}" data-tip="{_e(tip)}"
- aria-label="{TYPE_LABEL[t]}: {v['found']} of {v['planted']} planted found ({_e(tip)})">
-<span class="bl">{TYPE_LABEL[t]}</span><span class="track"><span class="fill" style="width:{100 * v['found'] / top:.1f}%"></span></span>
-<span class="bv"><b>{v['found']}</b> of {v['planted']}</span></button>""")
-    return "".join(out)
+def _shown(field: str, value) -> str:
+    if field == "amount" and isinstance(value, (int, float)):
+        return f"${value:,.0f}"
+    return _e(value)
+
+
+def _example(fs: list, type_: str) -> dict | None:
+    """The finding that explains its type best: for a conflict, the amount of a deal that is still open."""
+    of_type = [f for f in fs if f["type"] == type_]
+    return next((f for f in of_type if f.get("field") == "amount"
+                 and not (f["records"][0].get("detail") or "").startswith("closed")), of_type[0] if of_type else None)
+
+
+def _problem(type_: str, fs: list) -> str:
+    f = _example(fs, type_)
+    if not f:
+        return ""
+    first, where = f["records"][0], SYSTEM_LABEL[f["system"]]
+    name = f"<b>{_e(first.get('label'))}</b>"
+    if type_ == "duplicate":
+        title, cost = "Same customer, twice", "Two reps can work one account, and its history is split."
+        before = f"{name} and <b>{_e(f['records'][1].get('label'))}</b> are both in {where}."
+        after = "One record. A person picks the survivor, because a merge can't be undone."
+    elif type_ == "one_system_only":
+        other = "Salesforce" if f["system"] == "hubspot" else "HubSpot"
+        title, cost = "Missing from one side", "One team can't see a customer the other team has."
+        before = f"{name} is in {where} and not in {other}."
+        after = "Created, or confirmed as one-sided on purpose. A person decides."
+    elif type_ == "field_conflict":
+        field, values = f["field"], f["values"]
+        owner = "salesforce" if f["fix"]["system"] == "hubspot" else "hubspot"
+        title, cost = "Two answers to one question", "The forecast depends on which system you open."
+        before = (f"{name}, {FIELD_LABEL.get(field, field).lower()}: {_shown(field, values['hubspot'])} in HubSpot, "
+                  f"{_shown(field, values['salesforce'])} in Salesforce.")
+        after = f"{_shown(field, values[owner])} in both. {SYSTEM_LABEL[owner]} owns that field."
+    elif type_ == "orphan_contact":
+        title, cost = "Contact with no company", "Account-based routing and reporting skip this person."
+        before = f"{name} has no company in {where}."
+        after = ("Attached to the company the other system already has." if f["fix"]
+                 else "A person picks the company: neither system has one.")
+    else:
+        title, cost = "Open deal, past its date", "Dead deals still count as pipeline."
+        before = f"{name}: {_e(first.get('detail'))}, still open."
+        after = "The rep moves the date or closes it. Only they know which."
+    n = sum(x["type"] == type_ for x in fs)
+    return f"""<article class="problem" data-problem="{type_}"><h3><span>{n}</span>{title}</h3>
+<p class="cost">{cost}</p><dl><dt>Before</dt><dd>{before}</dd><dt>After</dt><dd>{after}</dd></dl></article>"""
 
 
 def render(findings: dict, s: dict, ownership: dict, local: bool = False) -> str:
     fs = findings["findings"]
     j = s["judge"]
     rec = findings["records"]["hubspot"]
+    total = sum(sum(r.values()) for r in findings["records"].values())
     issues = [f for f in fs if f["type"] in ISSUE_TYPES]
-    fuzzy = [f for f in fs if f.get("fuzzy")]
     approvable = [f for f in fs if _actor(f) == "approve"]
-    person = [f for f in fs if _actor(f) == "person"]
-    kinds = {k: sum(1 for f in approvable if f["fix"]["kind"] == k) for k in ("update", "link", "set_company")}
-    pct = round(100 * s["found"] / s["planted"]) if s["planted"] else 0
     rows = "".join(_row(f, ownership, s["matches"], local) for f in fs)
+    fields = [(o, fld, r) for o in ("companies", "contacts", "deals") for fld, r in ownership[o].items()]
+    hubspot_owned = sum(r["owner"] == "hubspot" for _, _, r in fields)
     own_rows = "".join(
         f"<tr><td>{OBJECT_LABEL[o]}</td><td>{FIELD_LABEL.get(fld, fld)}</td><td><b>{SYSTEM_LABEL[r['owner']]}</b>"
-        f"</td><td>{_e(r['why'])}</td></tr>"
-        for o in ("companies", "contacts", "deals") for fld, r in ownership[o].items())
+        f"</td><td>{_e(r['why'])}</td><td>{SYNC_RULE[r['owner']]}</td></tr>" for o, fld, r in fields)
+    checks = "".join(f"<div class=\"check\"><b>{label}</b><button class=\"copy\">Copy</button>"
+                     f"<pre>{_e(soql)}</pre></div>" for label, soql in ORG_CHECKS)
     chips = "".join(f'<button class="chip" data-filter-type="{t}">{TYPE_LABEL[t]} <i>{sum(f["type"] == t for f in fs)}</i>'
                     f"</button>" for t in ISSUE_TYPES)
     mode = ("<p class=\"mode local\">Local mode: Approve writes to the live systems through the same checks as "
             "<code>apply</code>.</p>" if local else "")
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CRM reconcile · HubSpot ↔ Salesforce diagnostic</title>
+<title>HubSpot ↔ Salesforce: a worked diagnostic</title>
 <style>{CSS}</style></head><body><main>
 <header>
-<p class="eyebrow">CRM hygiene diagnostic · HubSpot ↔ Salesforce · run {_e(findings['generated_at'][:10])}</p>
-<h1>{s['found']} of {s['planted']} planted problems found. Nothing else flagged.</h1>
-<p class="lede">Two CRMs hold the same synthetic book: {rec['companies']} companies, {rec['contacts']} contacts and
-{rec['deals']} deals in each. {s['planted']} problems were planted on purpose, plus {s['decoys']} look-alikes that
-are fine and must not be flagged. Code reads both systems and decides every exact match. Claude is asked only about
-the {j['pairs']} company pairs code can't settle. Every write waits for a person.</p>{mode}
-<div class="tiles">
-<div class="tile"><span>Planted problems found</span><b>{s['found']}<small> of {s['planted']}</small></b><em>{pct}% recall</em></div>
-<div class="tile"><span>False flags</span><b>{len(s['false_flags'])}</b><em>{len(s['decoys_flagged'])} of {s['decoys']} look-alikes flagged</em></div>
-<div class="tile"><span>Claude cost per run</span><b>${j['cold']['cost']:.4f}</b><em>{j['pairs']} calls · {j['cold']['input_tokens'] + j['cold']['output_tokens']:,} tokens · a rerun from cache costs $0</em></div>
-<div class="tile"><span>Fixes ready to approve</span><b>{len(approvable)}</b><em>{kinds['update']} field fixes · {kinds['link']} links · {kinds['set_company']} company links</em></div>
-</div></header>
+<p class="eyebrow">Worked diagnostic · HubSpot ↔ Salesforce · synthetic data</p>
+<h1>Marketing and sales are working from two different customer lists.</h1>
+<p class="lede">The scenario: a Series B SaaS company runs marketing on HubSpot and sales on Salesforce, and the sync
+has drifted. Forecast, routing and reports now depend on which system you open. This is what I'd look for, what I'd
+fix, and what I'd leave to a person.</p>{mode}</header>
 
-<section><h2>Who does what</h2>
-<div class="flow">
-<button class="step" data-filter-actor="code"><span class="n">1</span><b>Code decides</b>
-<span>{len(fs) - len(fuzzy)} findings from exact rules: same domain or email, the HubSpot id, field values, dates.</span></button>
-<button class="step" data-filter-fuzzy="1"><span class="n">2</span><b>Claude judges</b>
-<span>{len(fuzzy)} company pairs with no domain and close names. {s['fuzzy']['found']} of {s['fuzzy']['planted']} right,
-{s['review']} sent to a person for low confidence.</span></button>
-<button class="step" data-filter-actor="approve"><span class="n">3</span><b>A person approves</b>
-<span>{len(approvable)} one-click fixes, checked against the live value before writing. {len(person)} stay a
-person's call: merges, creates, stale deals.</span></button>
-</div></section>
+<section><h2>What was wrong</h2>
+<div class="problems">{"".join(_problem(t, fs) for t in ISSUE_TYPES)}</div></section>
 
-<section><h2>Planted problems, by type</h2>
-<p class="hint">Bar length = found. Click a bar to list its findings.</p>
-<div class="bars">{_bars(s, fs)}</div>
-<p class="hint">Plus {s['links_proposed']} records that exist in both systems but aren't paired by id yet: each gets a
-link fix.</p></section>
+<section><h2>Three calls</h2>
+<ol class="calls">
+<li><b>Give every shared field one owner.</b> Salesforce owns deals and account data. HubSpot owns contact names,
+titles and phones. When they disagree, the owner wins and nobody debates it record by record.</li>
+<li><b>Automate what can be undone.</b> Code settles exact matches. Claude judged only the {j['pairs']} company pairs
+code couldn't settle. {len(approvable)} fixes wait for a one-click approval; merges, new records and stale deals stay
+with a person.</li>
+<li><b>Configure before you build.</b> The native sync can enforce every field Salesforce owns. It has no rule where
+HubSpot always wins, so the {hubspot_owned} HubSpot-owned fields need a check outside it. That gap is the case for
+building something, and it's a small one.</li>
+</ol></section>
 
-<section id="findings"><h2>Findings</h2>
+<section><h2>Use this on your own CRM</h2>
+<details class="take"><summary>Four checks to run on any Salesforce org <span>read-only, a few minutes</span></summary>
+<p>Paste each into the Developer Console's Query Editor. Any rows returned are records to look at.</p>{checks}</details>
+<details class="take"><summary>A field ownership table, with the sync rule for each <span>{len(fields)} fields to argue about once</span></summary>
+<p>Change the owners to fit the client. “Always use Salesforce” copies deletions into HubSpot too, so check for blanks
+before switching it on. “Two-way” means the latest edit wins, whoever made it.</p>
+<div class="scroll"><table class="own-t"><thead><tr><th>Object</th><th>Field</th><th>Owner</th><th>Why</th><th>Native sync rule</th></tr></thead>
+<tbody>{own_rows}</tbody></table></div></details>
+<details class="take"><summary>Test a duplicate rule on a company that isn't one <span>before it blocks a rep</span></summary>
+<p>I set a Salesforce duplicate rule to block on similar account names. It caught the real duplicates. It also blocked
+“Quilova Security Advisors”, a different company with its own website, because the name was close to an existing
+account.</p>
+<p>Before switching a rule from alert to block, try to save a legitimate company with a similar name. If it's refused,
+keep fuzzy name matches on alert and block only on an exact website or email.</p></details>
+</section>
+
+<section class="limits"><h2>What this doesn't cover</h2>
+<ul><li><b>Leads.</b> It models accounts, contacts and opportunities, not the Salesforce Lead object.</li>
+<li><b>The native connector.</b> It wasn't installed here. In a real org I'd start there: whether HubSpot contacts
+arrive as Leads or Contacts, which segment is allowed to sync, and the rule on each field.</li>
+<li><b>Real mess.</b> The data is synthetic, {total:,} records across both systems, and I planted the problems myself.</li></ul>
+<p class="proof"><b>Does it work?</b> It found {s['found']} of {s['planted']} planted problems with
+{len(s['false_flags'])} false flags, for ${j['cold']['cost']:.4f} in Claude calls. That proves the checks run
+correctly. It doesn't predict the hit rate on a real org.</p></section>
+
+<details id="findings"{" open" if local else ""}><summary>Show all {len(fs)} findings</summary>
+<p class="hint">{len(issues)} problems, plus {s['links_proposed']} records that exist in both systems but aren't
+paired by id yet. {rec['companies']} companies, {rec['contacts']} contacts and {rec['deals']} deals per system.</p>
 <div class="filters" role="toolbar" aria-label="Filter findings">
-<button class="chip on" data-filter-type="issues">All planted-type issues <i>{len(issues)}</i></button>{chips}
+<button class="chip on" data-filter-type="issues">Problems <i>{len(issues)}</i></button>{chips}
 <button class="chip" data-filter-type="unlinked">Not linked yet <i>{s['links_proposed']}</i></button>
-<button class="chip" data-filter-type="all">Everything <i>{len(fs)}</i></button>
-<select id="sys" aria-label="System"><option value="">Any system</option><option value="hubspot">HubSpot</option>
-<option value="salesforce">Salesforce</option><option value="both">Both</option></select>
 <input id="q" type="search" placeholder="Search a name" aria-label="Search a name">
 </div>
-<p class="count" aria-live="polite"><span id="shown"></span> shown <button id="reset" class="link">Clear filters</button></p>
-<div id="list">{rows}</div></section>
+<p class="count" aria-live="polite"><span id="shown"></span> shown</p>
+<div id="list">{rows}</div></details>
 
-<section><h2>Field ownership</h2>
-<p class="hint">When both systems hold a field and disagree, the owner's value wins. Written down once, enforced by
-the engine. Lifecycle stage stays HubSpot-only.</p>
-<table class="own-t"><thead><tr><th>Object</th><th>Field</th><th>Owner</th><th>Why</th></tr></thead>
-<tbody>{own_rows}</tbody></table></section>
-
-<footer>Synthetic test data in a HubSpot portal and a Salesforce Developer org; no real company or person.
-Snapshot of batch <code>{_e(findings['batch'])}</code>. Judge model <code>{_e(j['model'])}</code>.</footer>
-<div id="tip" role="tooltip" hidden></div>
+<footer>No real company or person appears here. Run of {_e(findings['generated_at'][:10])}, judge model
+<code>{_e(j['model'])}</code>.</footer>
 </main><script>{JS}</script></body></html>
 """
 
@@ -290,7 +341,7 @@ CSS = """
 --warn-soft:#2c2412;--warn:#e8b955}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif}
-main{max-width:1080px;margin:0 auto;padding:36px 20px 64px}
+main{max-width:920px;margin:0 auto;padding:36px 20px 64px}
 h1{font-size:30px;line-height:1.2;margin:4px 0 10px;letter-spacing:-.01em}
 h2{font-size:18px;margin:0 0 10px}
 section{margin-top:36px}
@@ -301,37 +352,15 @@ font-size:13px;margin:0 0 14px}
 .muted{color:var(--muted)}.mono{font-family:ui-monospace,Menlo,monospace;font-size:12px}
 code{font-family:ui-monospace,Menlo,monospace;font-size:12px;background:var(--accent-soft);padding:1px 4px;border-radius:3px}
 button{font:inherit;color:inherit;cursor:pointer}
-.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
-.tile{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
-.tile span{display:block;font-size:13px;color:var(--muted)}
-.tile b{display:block;font-size:34px;line-height:1.15;font-variant-numeric:tabular-nums;margin:4px 0}
-.tile b small{font-size:16px;color:var(--muted);font-weight:500}
-.tile em{font-style:normal;font-size:12px;color:var(--muted)}
-.flow{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
-.step{text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;
-display:grid;grid-template-columns:28px 1fr;gap:2px 10px;transition:border-color .15s,box-shadow .15s}
-.step:hover,.step:focus-visible,.step.on{border-color:var(--accent);box-shadow:0 2px 10px rgba(37,125,224,.12)}
-.step .n{grid-row:span 2;width:26px;height:26px;border-radius:50%;background:var(--accent-soft);color:var(--accent);
-display:grid;place-items:center;font-weight:700;font-size:13px}
-.step span:not(.n){font-size:13px;color:var(--muted)}
 .hint{font-size:13px;color:var(--muted);margin:0 0 10px}
-.bars{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px}
-.bar{display:grid;grid-template-columns:200px 1fr 90px;align-items:center;gap:12px;width:100%;background:none;
-border:0;border-radius:6px;padding:7px 6px;text-align:left}
-.bar:hover,.bar:focus-visible,.bar.on{background:var(--accent-soft)}
-.bl{font-size:14px}.bv{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}.bv b{color:var(--text)}
-.track{height:14px;display:block}
-.fill{display:block;height:14px;background:var(--accent);border-radius:0 4px 4px 0;min-width:2px}
 .filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 12px;font-size:13px}
 .chip i{font-style:normal;color:var(--muted);margin-left:4px;font-variant-numeric:tabular-nums}
 .chip:hover{border-color:var(--accent)}.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
 .chip.on i{color:#dbe9fb}
-select,input[type=search]{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--surface);
-color:var(--text);border-radius:8px;padding:5px 10px}
-input[type=search]{min-width:180px}
+input[type=search]{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--surface);
+color:var(--text);border-radius:8px;padding:5px 10px;min-width:180px}
 .count{font-size:13px;color:var(--muted);margin:10px 0}
-.link{background:none;border:0;color:var(--accent);padding:0 0 0 8px;font-size:13px}
 .row{background:var(--surface);border:1px solid var(--line);border-radius:8px;margin-bottom:6px}
 .row[open]{border-color:var(--accent)}
 .row>summary{list-style:none;cursor:pointer;padding:10px 14px;display:grid;
@@ -362,60 +391,56 @@ overflow:hidden;font-size:14px}
 .own-t th{text-align:left;font-size:12px;color:var(--muted);font-weight:600;padding:8px 12px;border-bottom:1px solid var(--line)}
 .own-t td{padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:top}
 footer{margin-top:40px;font-size:13px;color:var(--muted)}
-#tip{position:fixed;z-index:10;background:var(--text);color:var(--bg);font-size:12px;padding:5px 8px;border-radius:6px;
-pointer-events:none}
-@media (max-width:820px){.tiles{grid-template-columns:repeat(2,1fr)}.flow{grid-template-columns:1fr}
-.row>summary{grid-template-columns:44px 1fr;}.row>summary .where,.row>summary .act{display:none}
-.bar{grid-template-columns:140px 1fr 70px}}
+.problems{display:grid;grid-template-columns:repeat(6,1fr);gap:12px}
+.problem{grid-column:span 2;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.problem:nth-child(n+4){grid-column:span 3}
+.problem h3{font-size:15px;margin:0 0 2px;display:flex;gap:8px;align-items:baseline}
+.problem h3 span{font-size:22px;color:var(--accent);font-variant-numeric:tabular-nums}
+.cost{font-size:13px;color:var(--muted);margin:0 0 10px}
+.problem dl{margin:0;font-size:13px}.problem dt{color:var(--muted);font-size:12px}
+.problem dd{margin:0 0 6px}.problem dd:last-child{margin:0}
+.calls{margin:0;padding-left:20px;max-width:780px}.calls li{margin-bottom:10px}
+.take,#findings{background:var(--surface);border:1px solid var(--line);border-radius:10px;margin-bottom:8px;padding:0 16px}
+.take>summary,#findings>summary{cursor:pointer;padding:12px 0;font-weight:600}
+.take>summary span{font-weight:400;font-size:13px;color:var(--muted);margin-left:6px}
+.take[open],#findings[open]{padding-bottom:14px}.take p{font-size:14px;margin:0 0 12px;max-width:780px}
+.take>summary:focus-visible,#findings>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.check{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center;font-size:14px;margin-bottom:12px}
+.check pre{grid-column:1/-1;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border-radius:6px;
+padding:8px 10px;font:12px/1.5 ui-monospace,Menlo,monospace}
+.copy{border:1px solid var(--line);background:var(--surface);border-radius:6px;font-size:12px;padding:2px 10px}
+.scroll{overflow-x:auto}
+.limits ul{margin:0 0 12px;padding-left:20px;max-width:780px}.limits li{margin-bottom:6px}
+.proof{max-width:780px;margin:0;border-left:3px solid var(--accent);padding-left:12px}
+#findings{margin-top:36px}
+@media (max-width:820px){.problems{grid-template-columns:1fr}.problem,.problem:nth-child(n+4){grid-column:auto}
+h1{font-size:25px}.row>summary{grid-template-columns:44px 1fr}.row>summary .where,.row>summary .act{display:none}
+.recs{display:block;overflow-x:auto}.take>summary span{display:block;margin:0}}
 """
 
 JS = """
 (() => {
   const rows = [...document.querySelectorAll('#list .row')];
-  const state = {type: 'issues', actor: '', fuzzy: '', system: '', q: ''};
-  const ISSUES = ['duplicate','one_system_only','field_conflict','orphan_contact','stale'];
-  const shown = document.getElementById('shown');
+  const state = {type: 'issues', q: ''};
   function apply() {
     let n = 0;
     for (const r of rows) {
-      const d = r.dataset;
-      const ok = (state.type === 'all' || (state.type === 'issues' ? ISSUES.includes(d.type) : d.type === state.type))
-        && (!state.system || d.system === state.system)
-        && (!state.fuzzy || d.fuzzy === state.fuzzy)
-        && (!state.actor || (state.actor === 'code' ? d.fuzzy === '0' : d.actor === state.actor))
+      const type = r.dataset.type;
+      const ok = (state.type === 'issues' ? type !== 'unlinked' : type === state.type)
         && (!state.q || r.querySelector('.name').textContent.toLowerCase().includes(state.q));
       r.hidden = !ok; n += ok;
     }
-    shown.textContent = n;
-    document.querySelectorAll('[data-filter-type]').forEach(b =>
-      b.classList.toggle('on', b.dataset.filterType === state.type && !b.classList.contains('step')));
-    document.querySelectorAll('.step').forEach(b => b.classList.toggle('on',
-      Boolean((b.dataset.filterActor && b.dataset.filterActor === state.actor) || (b.dataset.filterFuzzy && state.fuzzy))));
+    document.getElementById('shown').textContent = n;
+    chips.forEach(b => b.classList.toggle('on', b.dataset.filterType === state.type));
   }
-  const go = () => document.getElementById('findings').scrollIntoView({behavior: 'smooth'});
-  document.querySelectorAll('[data-filter-type]').forEach(b => b.addEventListener('click', () => {
-    state.type = b.dataset.filterType; state.actor = ''; state.fuzzy = ''; apply();
-    if (b.classList.contains('bar')) go();
-  }));
-  document.querySelectorAll('.step').forEach(b => b.addEventListener('click', () => {
-    state.type = 'all'; state.actor = b.dataset.filterActor || ''; state.fuzzy = b.dataset.filterFuzzy || '';
-    apply(); go();
-  }));
-  document.getElementById('sys').addEventListener('change', e => { state.system = e.target.value; apply(); });
+  const chips = document.querySelectorAll('[data-filter-type]');
+  chips.forEach(b => b.addEventListener('click', () => { state.type = b.dataset.filterType; apply(); }));
   document.getElementById('q').addEventListener('input', e => { state.q = e.target.value.trim().toLowerCase(); apply(); });
-  document.getElementById('reset').addEventListener('click', () => {
-    Object.assign(state, {type: 'issues', actor: '', fuzzy: '', system: '', q: ''});
-    document.getElementById('sys').value = ''; document.getElementById('q').value = ''; apply();
-  });
-  const tip = document.getElementById('tip');
-  document.querySelectorAll('.bar').forEach(b => {
-    const show = e => { tip.textContent = b.dataset.tip; tip.hidden = false;
-      const r = b.querySelector('.fill').getBoundingClientRect();
-      tip.style.left = (e && e.clientX ? e.clientX + 12 : r.right + 8) + 'px';
-      tip.style.top = (e && e.clientY ? e.clientY - 30 : r.top - 4) + 'px'; };
-    b.addEventListener('mousemove', show); b.addEventListener('focus', () => show());
-    b.addEventListener('mouseleave', () => tip.hidden = true); b.addEventListener('blur', () => tip.hidden = true);
-  });
+  document.querySelectorAll('.copy').forEach(b => b.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(b.nextElementSibling.textContent); b.textContent = 'Copied'; }
+    catch (e) { b.textContent = 'Select and copy'; }
+    setTimeout(() => b.textContent = 'Copy', 1500);
+  }));
   const token = location.hash.startsWith('#key=') ? location.hash.slice(5) : '';
   if (token) history.replaceState(null, '', location.pathname);
   const approves = document.querySelectorAll('[data-approve]');

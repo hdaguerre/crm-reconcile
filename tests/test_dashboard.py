@@ -37,6 +37,39 @@ def test_the_public_page_shows_the_result_every_finding_and_the_ownership_table_
     assert 'data-approve="' not in page and '<meta name="approve-token"' not in page
 
 
+def test_the_public_page_opens_on_the_readout_with_the_long_lists_closed(run):
+    findings, s = run
+    page = render(findings, s, OWNERSHIP)
+    readout, everything = page.split('<details id="findings"', 1)
+    assert not everything.startswith(" open")
+    assert 'class="row"' not in readout
+    assert readout.count('class="problem"') == 5
+    assert "Lead" in readout and "synthetic" in readout.lower()
+
+
+def test_the_example_deal_is_an_open_one_with_both_amounts(run):
+    findings, s = run
+    page = render(findings, s, OWNERSHIP)
+    f = next(f for f in findings["findings"] if f.get("field") == "amount"
+             and not f["records"][0]["detail"].startswith("closed"))
+    card = page.split('data-problem="field_conflict"', 1)[1].split("</article>", 1)[0]
+    assert all(f"${v:,}" in card for v in f["values"].values())
+
+
+def test_the_page_gives_a_reader_checks_to_run_on_their_own_org(run):
+    findings, s = run
+    page = render(findings, s, OWNERSHIP)
+    assert "FROM Contact WHERE AccountId = null" in page
+    assert "IsClosed = false AND CloseDate &lt; TODAY" in page
+    assert "Always use Salesforce" in page and "Two-way" in page
+
+
+def test_a_run_without_one_of_the_problem_types_still_renders(run):
+    findings, s = run
+    findings = findings | {"findings": [f for f in findings["findings"] if f["type"] != "stale"]}
+    assert render(findings, s, OWNERSHIP).count('class="problem"') == 4
+
+
 def test_record_text_is_escaped(run):
     findings, s = run
     findings = copy.deepcopy(findings)
