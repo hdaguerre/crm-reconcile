@@ -6,6 +6,8 @@ proposes a fix, and says whether that fix is safe to apply or needs a person to 
 
 The method, step by step: **https://crm-reconcile.hdaguerre.workers.dev**
 
+[![The method page: the seven checks, what each one found, and which ones wait for a person](docs/screenshots/method.png)](https://crm-reconcile.hdaguerre.workers.dev)
+
 ## Try it in two minutes, no keys
 
 The repo ships with CSV exports of a small test org. Running the tool on them needs no keys and sends nothing
@@ -21,6 +23,8 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 ```
 
 Open `out/files/report.html`. `findings.csv` holds the same list, one row per finding, ready for a spreadsheet.
+
+![The report from the two-minute run: each problem with a before and after, and the pairs a person has to check](docs/screenshots/report.png)
 
 ## Run it on your own exports
 
@@ -107,6 +111,11 @@ JUDGE_MODEL=          # optional; default anthropic/claude-opus-5.6
 Run each as `.venv/bin/python -m crm_reconcile <command>`. Add `--help` to any command for its options.
 
 ## Proof
+
+[![Page 1 of the diagnostic readout: what's broken, root cause, and how the result was checked](docs/screenshots/readout.png)](docs/readout/readout.pdf)
+
+The readout (`docs/readout/readout.pdf`, two pages) and the decision record (`docs/readout/decision-record.pdf`, one
+page) are written for the person who owns the CRMs, not for an engineer.
 
 - `docs/proof/score.md`: 40 of 40 planted problems found, no false flags, 0 of 8 decoys flagged. The four
   near-duplicates sent to Claude cost $0.01.
