@@ -13,6 +13,7 @@ from typing import Callable
 from .seed import OPEN_STAGES, System
 
 SYSTEMS = ("hubspot", "salesforce")
+NAME_SIMILARITY = 0.85  # company names at least this similar (after dropping legal suffixes) go to the judge
 CONFIDENCE_BAR = 0.8  # the judge's answer below this goes to a person, not to the findings
 _LEGAL = re.compile(r"\b(inc|co|corp|corporation|llc|ltd|group|gmbh|sa)\b\.?")
 Judge = Callable[[dict, dict], dict]  # (record a, record b) -> {"same": bool, "confidence": float, "reason": str}
@@ -50,13 +51,13 @@ def _close_to(name: str) -> Callable[[str], bool]:
     matcher = SequenceMatcher(None, "", name)  # it caches its second sequence, so one matcher serves every name
 
     def close(other: str) -> bool:
-        if not name or not other or 2 * min(len(name), len(other)) < 0.85 * (len(name) + len(other)):
+        if not name or not other or 2 * min(len(name), len(other)) < NAME_SIMILARITY * (len(name) + len(other)):
             return False
         if name == other:
             return True
         matcher.set_seq1(other)
-        return matcher.quick_ratio() >= 0.85 and (
-            matcher.ratio() >= 0.85 or SequenceMatcher(None, name, other).ratio() >= 0.85)
+        return matcher.quick_ratio() >= NAME_SIMILARITY and (
+            matcher.ratio() >= NAME_SIMILARITY or SequenceMatcher(None, name, other).ratio() >= NAME_SIMILARITY)
     return close
 
 

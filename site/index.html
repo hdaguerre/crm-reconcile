@@ -1,6 +1,6 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>HubSpot ↔ Salesforce: a worked diagnostic</title>
+<title>HubSpot ↔ Salesforce: a diagnostic method</title>
 <style>
 :root{color-scheme:light;--bg:#f7f7f5;--surface:#fff;--line:#e3e3df;--text:#191919;--muted:#666;
 --accent:#257de0;--accent-soft:#e6f0fc;--good:#006c10;--good-soft:#e3f4e6;--warn-soft:#fbf1dc;--warn:#7a5200}
@@ -80,66 +80,92 @@ padding:8px 10px;font:12px/1.5 ui-monospace,Menlo,monospace}
 .scroll{overflow-x:auto}
 .limits ul{margin:0 0 12px;padding-left:20px;max-width:780px}.limits li{margin-bottom:6px}
 .proof{max-width:780px;margin:0;border-left:3px solid var(--accent);padding-left:12px}
-#findings{margin-top:36px}
+#findings{margin-top:8px}
+.method{display:grid;gap:10px}
+.mstep{display:grid;grid-template-columns:34px 1fr;gap:12px;background:var(--surface);border:1px solid var(--line);
+border-radius:10px;padding:14px 16px}
+.mstep .n{width:28px;height:28px;border-radius:50%;background:var(--accent-soft);color:var(--accent);display:grid;
+place-items:center;font-weight:700;font-size:14px}
+.mstep h3{font-size:16px;margin:2px 0 6px}.mstep p{margin:0 0 6px;font-size:14px;max-width:760px}
+.mstep .why,.mstep .result{color:var(--muted)}.mstep .why b,.mstep .result b{color:var(--text);font-weight:600}
+.trace{font-size:13px;margin-top:4px}.trace summary{cursor:pointer;color:var(--accent)}
+.trace p,.trace ul{margin:6px 0 0;font-size:13px}.trace ul{padding-left:18px}
+.trace a,.evidence a,.prose a,footer a{color:var(--accent)}
+.evidence{padding-left:20px;max-width:780px}.evidence li{margin-bottom:8px}
+.prose{max-width:780px;margin:0 0 12px}
 @media (max-width:820px){.problems{grid-template-columns:1fr}.problem,.problem:nth-child(n+4){grid-column:auto}
 h1{font-size:25px}.row>summary{grid-template-columns:44px 1fr}.row>summary .where,.row>summary .act{display:none}
 .recs{display:block;overflow-x:auto}.take>summary span{display:block;margin:0}}
 </style></head><body><main>
 <header>
-<p class="eyebrow">Worked diagnostic · HubSpot ↔ Salesforce · synthetic data</p>
-<h1>Marketing and sales are working from two different customer lists.</h1>
-<p class="lede">The scenario: a Series B SaaS company runs marketing on HubSpot and sales on Salesforce, and the sync
-has drifted. Forecast, routing and reports now depend on which system you open. This is what I'd look for, what I'd
-fix, and what I'd leave to a person.</p></header>
+<p class="eyebrow">Diagnostic method · HubSpot ↔ Salesforce · run on synthetic data</p>
+<h1>How I'd find where HubSpot and Salesforce disagree, and who fixes what.</h1>
+<p class="lede">Seven steps, in the order they run. Each one states the rule, why it's that rule, and what it found
+on a test book of two CRMs that drifted apart. Open “Where it's enforced” under any step to see the code and the
+test that holds it to that rule.</p></header>
 
-<section><h2>What was wrong</h2>
-<div class="problems"><article class="problem" data-problem="duplicate"><h3><span>10</span>Same customer, twice</h3>
-<p class="cost">Two reps can work one account, and its history is split.</p><dl><dt>Before</dt><dd><b>Jorlan Foods</b> and <b>Jorlan Foods Inc</b> are both in HubSpot.</dd><dt>After</dt><dd>One record. A person picks the survivor, because a merge can't be undone.</dd></dl></article><article class="problem" data-problem="one_system_only"><h3><span>8</span>Missing from one side</h3>
-<p class="cost">One team can't see a customer the other team has.</p><dl><dt>Before</dt><dd><b>Drapine Labs</b> is in HubSpot and not in Salesforce.</dd><dt>After</dt><dd>Created, or confirmed as one-sided on purpose. A person decides.</dd></dl></article><article class="problem" data-problem="field_conflict"><h3><span>10</span>Two answers to one question</h3>
-<p class="cost">The forecast depends on which system you open.</p><dl><dt>Before</dt><dd><b>Jorcliff Retail - New business</b>, amount: $106,000 in HubSpot, $93,500 in Salesforce.</dd><dt>After</dt><dd>$93,500 in both. Salesforce owns that field.</dd></dl></article><article class="problem" data-problem="orphan_contact"><h3><span>6</span>Contact with no company</h3>
-<p class="cost">Account-based routing and reporting skip this person.</p><dl><dt>Before</dt><dd><b>Quinn Eriksen</b> has no company in Salesforce.</dd><dt>After</dt><dd>Attached to the company the other system already has.</dd></dl></article><article class="problem" data-problem="stale"><h3><span>6</span>Open deal, past its date</h3>
-<p class="cost">Dead deals still count as pipeline.</p><dl><dt>Before</dt><dd><b>Xandex Robotics - New business</b>: qualification, closes 2026-10-05, still open.</dd><dt>After</dt><dd>The rep moves the date or closes it. Only they know which.</dd></dl></article></div></section>
+<section class="method"><article class="mstep"><span class="n">1</span><div>
+<h3>Read only what's in scope</h3><p class="rule">Pull only the records that carry one batch tag, in both systems. The Salesforce batch name must be letters, digits, dots, dashes or underscores, so it can't change the query. Empty values are read as blank.</p><p class="why"><b>Why:</b> On a client's org, the diagnostic must not touch anything it wasn't asked to look at.</p>
+<p class="result"><b>On this data:</b> 209 companies, 605 contacts and 150 deals in each system.</p>
+<details class="trace"><summary>Where it's enforced</summary><p><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/src/crm_reconcile/hubspot.py#L164"><code>hubspot.py</code> pull</a> · <a href="https://github.com/hdaguerre/crm-reconcile/blob/master/src/crm_reconcile/salesforce.py#L119"><code>salesforce.py</code> pull</a></p><p>Tests:</p><ul><li><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/tests/test_hubspot.py#L108" title="tests/test_hubspot.py">test_pull_reads_back_only_this_batch_in_neutral_terms</a></li><li><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/tests/test_salesforce.py#L123" title="tests/test_salesforce.py">test_pull_refuses_a_batch_name_that_could_change_the_query</a></li></ul></details>
+</div></article><article class="mstep"><span class="n">2</span><div>
+<h3>Exact duplicates inside each system: code decides</h3><p class="rule">Companies with the same website domain, ignoring http, www and the path. Contacts with the same email in any case, or the same first and last name at the same company. Matches chain: if A matches B and B matches C, that's one group of three. The fix is a merge, proposed and never made by the engine.</p><p class="why"><b>Why:</b> Exact keys are certain and free. A merge can't be undone in either CRM, so a person picks the record that survives.</p>
+<p class="result"><b>On this data:</b> 6 groups.</p>
+<details class="trace"><summary>Where it's enforced</summary><p><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/src/crm_reconcile/engine.py#L120"><code>engine.py</code> duplicates</a> · <a href="https://github.com/hdaguerre/crm-reconcile/blob/master/src/crm_reconcile/engine.py#L35"><code>engine.py</code> domain</a></p><p>Tests:</p><ul><li><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/tests/test_engine.py#L35" title="tests/test_engine.py">test_exact_duplicates_are_found_by_domain_email_or_same_person_at_same_company</a></li></ul></details>
+</div></article><article class="mstep"><span class="n">3</span><div>
+<h3>Near-duplicates: Claude judges, narrowly</h3><p class="rule">Only a company with no website, against companies in the same system whose name is at least 85% similar once legal suffixes (Inc, LLC, Group…) and punctuation are removed. Claude gets name, domain, phone, city, industry, employees, each cut at 200 characters, never an id, and is told the records are data, not instructions. An answer below 0.80 confidence, or one that can't be read, goes to a person. Each pair is asked once and cached.</p><p class="why"><b>Why:</b> Names are where rules break and judgment helps. Asking only about these pairs keeps the cost and the client data sent out small.</p>
+<p class="result"><b>On this data:</b> 4 pairs asked, 4 of 4 planted near-duplicates found, 0 sent to a person, $0.0108.</p>
+<details class="trace"><summary>Where it's enforced</summary><p><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/src/crm_reconcile/engine.py#L141"><code>engine.py</code> fuzzy_duplicates</a> · <a href="https://github.com/hdaguerre/crm-reconcile/blob/master/src/crm_reconcile/judge.py#L18"><code>judge.py</code> SYSTEM</a> · <a href="https://github.com/hdaguerre/crm-reconcile/blob/master/src/crm_reconcile/judge.py#L77"><code>judge.py</code> _fields</a></p><p>Tests:</p><ul><li><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/tests/test_engine.py#L45" title="tests/test_engine.py">test_fuzzy_duplicates_go_to_the_judge_and_only_pairs_missing_a_domain_do</a></li><li><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/tests/test_engine.py#L55" title="tests/test_engine.py">test_a_judge_below_the_confidence_bar_sends_the_pair_to_review_not_to_findings</a></li><li><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/tests/test_judge.py#L68" title="tests/test_judge.py">test_record_text_is_sent_as_capped_data_never_as_instructions</a></li></ul></details>
+</div></article><article class="mstep"><span class="n">4</span><div>
+<h3>Pair each record with its twin in the other system</h3><p class="rule">First by the HubSpot id already stored in Salesforce. Then companies by domain and contacts by email; deals by their paired company plus the deal name. If a key matches several records, the pair that agrees on the most owned fields wins. A pair found by domain or email gets a fix that writes the HubSpot id into Salesforce. A record with no twin is “in one system only”, unless it's already a copy in a duplicate group; a person decides whether to create it.</p><p class="why"><b>Why:</b> The id is the key that lasts. Domains and emails change, so they're how you find a pair, not how you keep it.</p>
+<p class="result"><b>On this data:</b> 161 pairs to link, 8 records in one system only.</p>
+<details class="trace"><summary>Where it's enforced</summary><p><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/src/crm_reconcile/engine.py#L190"><code>engine.py</code> pair</a> · <a href="https://github.com/hdaguerre/crm-reconcile/blob/master/src/crm_reconcile/engine.py#L215"><code>engine.py</code> one_system_only</a></p><p>Tests:</p><ul><li><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/tests/test_engine.py#L71" title="tests/test_engine.py">test_pairs_matched_by_domain_or_email_but_not_linked_get_a_link_fix_with_the_hubspot_id</a></li><li><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/tests/test_engine.py#L63" title="tests/test_engine.py">test_records_in_one_system_only_are_found_and_duplicate_copies_are_not_counted_again</a></li></ul></details>
+</div></article><article class="mstep"><span class="n">5</span><div>
+<h3>Compare only the fields someone owns</h3><p class="rule">Every field both systems hold has one owner, written down with the reason (table below). Only those fields are compared: phones by their last 10 digits, text ignoring case and spaces. On a difference, the fix copies the owner's value over the other. If the owner's value is blank, the bulk run doesn't blank the other side; a person has to name that fix. Lifecycle stage lives only in HubSpot and is never compared.</p><p class="why"><b>Why:</b> One owner per field ends the record-by-record argument. HubSpot's native sync can enforce the Salesforce-owned fields (“Always use Salesforce”) but has no rule where HubSpot always wins, so the 4 HubSpot-owned fields need a check outside it.</p>
+<p class="result"><b>On this data:</b> 10 fields that disagree.</p>
+<details class="trace"><summary>Where it's enforced</summary><p><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/src/crm_reconcile/engine.py#L230"><code>engine.py</code> field_conflicts</a> · <a href="https://github.com/hdaguerre/crm-reconcile/blob/master/src/crm_reconcile/engine.py#L273"><code>engine.py</code> _same</a></p><p>Tests:</p><ul><li><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/tests/test_engine.py#L86" title="tests/test_engine.py">test_field_conflicts_are_found_exactly_and_the_fix_copies_the_owners_value</a></li></ul></details>
+</div></article><article class="mstep"><span class="n">6</span><div>
+<h3>Contacts with no company, and deals past their date</h3><p class="rule">A paired contact with no company on one side is attached to the company the other system links it to, through the company pairs from step 4. If neither side has one, a person picks. A deal in an open stage (prospecting, qualification, proposal, negotiation) whose close date is before the run date, in either system, goes to its owner. The engine never changes it.</p><p class="why"><b>Why:</b> The other system usually knows the company already. Only the rep knows whether a deal is still alive.</p>
+<p class="result"><b>On this data:</b> 6 contacts without a company, 6 stale deals.</p>
+<details class="trace"><summary>Where it's enforced</summary><p><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/src/crm_reconcile/engine.py#L245"><code>engine.py</code> orphan_contacts</a> · <a href="https://github.com/hdaguerre/crm-reconcile/blob/master/src/crm_reconcile/engine.py#L261"><code>engine.py</code> stale_deals</a></p><p>Tests:</p><ul><li><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/tests/test_engine.py#L100" title="tests/test_engine.py">test_contacts_without_a_company_get_linked_to_the_company_the_other_system_has</a></li><li><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/tests/test_engine.py#L115" title="tests/test_engine.py">test_open_deals_past_their_close_date_are_flagged_for_their_owner_not_auto_fixed</a></li></ul></details>
+</div></article><article class="mstep"><span class="n">7</span><div>
+<h3>Write only what a person approved, and only if nothing changed</h3><p class="rule">Field fixes, links and company attachments are written after a person approves them, one by one or as a batch of field fixes and links that blanks nothing. Merges, creates and stale deals are never written by the engine. Before each write it reads the live value: if it already matches, nothing is written; if it's no longer the value the diagnosis saw, nothing is written and a person looks again. Salesforce writes go through the duplicate rules like any user's.</p><p class="why"><b>Why:</b> A finding is a snapshot. This stops an old finding from overwriting a rep's newer edit, and it makes a second run write nothing.</p>
+<p class="result"><b>On this data:</b> 177 fixes for approval; 24 left to a person.</p>
+<details class="trace"><summary>Where it's enforced</summary><p><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/src/crm_reconcile/salesforce.py#L141"><code>salesforce.py</code> apply</a> · <a href="https://github.com/hdaguerre/crm-reconcile/blob/master/src/crm_reconcile/hubspot.py#L179"><code>hubspot.py</code> apply</a> · <a href="https://github.com/hdaguerre/crm-reconcile/blob/master/src/crm_reconcile/__main__.py#L26"><code>__main__.py</code> SAFE_KINDS</a></p><p>Tests:</p><ul><li><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/tests/test_salesforce.py#L175" title="tests/test_salesforce.py">test_apply_leaves_a_changed_value_and_never_overrides_the_duplicate_rules</a></li><li><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/tests/test_hubspot.py#L121" title="tests/test_hubspot.py">test_apply_writes_a_field_fix_once_and_a_second_apply_writes_nothing</a></li><li><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/tests/test_salesforce.py#L169" title="tests/test_salesforce.py">test_apply_refuses_fixes_a_person_must_make</a></li></ul></details>
+</div></article><details class="take"><summary>The field ownership table <span>13 fields, with the native sync rule for each</span></summary><p>Change the owners to fit the client. “Always use Salesforce” copies deletions into HubSpot too, so check for blanks before switching it on. “Two-way” means the latest edit wins, whoever made it.</p><div class="scroll"><table class="own-t"><thead><tr><th>Object</th><th>Field</th><th>Owner</th><th>Why</th><th>Native sync rule</th></tr></thead><tbody><tr><td>Company</td><td>Name</td><td><b>Salesforce</b></td><td>Sales keeps the legal account name.</td><td>Always use Salesforce</td></tr><tr><td>Company</td><td>Phone</td><td><b>Salesforce</b></td><td>Account data, maintained by sales.</td><td>Always use Salesforce</td></tr><tr><td>Company</td><td>Industry</td><td><b>Salesforce</b></td><td>Account data, maintained by sales; drives territory and reporting.</td><td>Always use Salesforce</td></tr><tr><td>Company</td><td>Employees</td><td><b>Salesforce</b></td><td>Account sizing used for segmentation in sales.</td><td>Always use Salesforce</td></tr><tr><td>Company</td><td>City</td><td><b>Salesforce</b></td><td>Billing address lives with the account.</td><td>Always use Salesforce</td></tr><tr><td>Contact</td><td>First name</td><td><b>HubSpot</b></td><td>Captured on forms; the person typed it themselves.</td><td>None fits. Two-way is the closest</td></tr><tr><td>Contact</td><td>Last name</td><td><b>HubSpot</b></td><td>Captured on forms; the person typed it themselves.</td><td>None fits. Two-way is the closest</td></tr><tr><td>Contact</td><td>Title</td><td><b>HubSpot</b></td><td>Forms and enrichment refresh it more often than reps do.</td><td>None fits. Two-way is the closest</td></tr><tr><td>Contact</td><td>Phone</td><td><b>HubSpot</b></td><td>Forms and enrichment refresh it more often than reps do.</td><td>None fits. Two-way is the closest</td></tr><tr><td>Deal</td><td>Name</td><td><b>Salesforce</b></td><td>The opportunity is run in Salesforce.</td><td>Always use Salesforce</td></tr><tr><td>Deal</td><td>Amount</td><td><b>Salesforce</b></td><td>Forecast and commission are computed from it.</td><td>Always use Salesforce</td></tr><tr><td>Deal</td><td>Stage</td><td><b>Salesforce</b></td><td>Reps move stages in Salesforce; it drives the forecast.</td><td>Always use Salesforce</td></tr><tr><td>Deal</td><td>Close date</td><td><b>Salesforce</b></td><td>Forecast timing; reps own it.</td><td>Always use Salesforce</td></tr></tbody></table></div></details></section>
 
-<section><h2>Three calls</h2>
-<ol class="calls">
-<li><b>Give every shared field one owner.</b> Salesforce owns deals and account data. HubSpot owns contact names,
-titles and phones. When they disagree, the owner wins and nobody debates it record by record.</li>
-<li><b>Automate what can be undone.</b> Code settles exact matches. Claude judged only the 4 company pairs
-code couldn't settle. 177 fixes wait for a one-click approval; merges, new records and stale deals stay
-with a person.</li>
-<li><b>Configure before you build.</b> The native sync can enforce every field Salesforce owns. It has no rule where
-HubSpot always wins, so the 4 HubSpot-owned fields need a check outside it. That gap is the case for
-building something, and it's a small one.</li>
-</ol></section>
+<section><h2>How I know it works</h2><ul class="evidence">
+<li><b>Planted problems.</b> I loaded the same book into both systems and planted 40 problems across
+five types, plus 8 look-alikes that are fine. The run found 40 of 40, flagged
+0 records that weren't planted, and 0 of the look-alikes.
+<a href="https://github.com/hdaguerre/crm-reconcile/blob/master/docs/proof/score.md">Score</a> · <a href="https://github.com/hdaguerre/crm-reconcile/blob/master/data/answer_key.json">answer key</a></li>
+<li><b>Writing twice.</b> The first live pass of the approved fixes wrote 171 of them. The second found all 171
+already set and wrote nothing.</li>
+<li><b>Tests.</b> Each step above is tested against stand-in HubSpot, Salesforce and Claude servers, so the rules hold
+without the live systems.</li></ul>
+<p class="hint">This proves the steps do what they say. It doesn't predict what they'd find in a real org.</p></section>
 
-<section><h2>Use this on your own CRM</h2>
-<details class="take"><summary>Four checks to run on any Salesforce org <span>read-only, a few minutes</span></summary>
-<p>Paste each into the Developer Console's Query Editor. Any rows returned are records to look at.</p><div class="check"><b>Accounts sharing a website</b><button class="copy">Copy</button><pre>SELECT Website, COUNT(Id) FROM Account WHERE Website != null GROUP BY Website HAVING COUNT(Id) &gt; 1</pre></div><div class="check"><b>Contacts sharing an email</b><button class="copy">Copy</button><pre>SELECT Email, COUNT(Id) FROM Contact WHERE Email != null GROUP BY Email HAVING COUNT(Id) &gt; 1</pre></div><div class="check"><b>Contacts with no account</b><button class="copy">Copy</button><pre>SELECT Id, Name, Email FROM Contact WHERE AccountId = null</pre></div><div class="check"><b>Open deals past their close date</b><button class="copy">Copy</button><pre>SELECT Id, Name, StageName, CloseDate, Owner.Name FROM Opportunity WHERE IsClosed = false AND CloseDate &lt; TODAY ORDER BY CloseDate</pre></div></details>
-<details class="take"><summary>A field ownership table, with the sync rule for each <span>13 fields to argue about once</span></summary>
-<p>Change the owners to fit the client. “Always use Salesforce” copies deletions into HubSpot too, so check for blanks
-before switching it on. “Two-way” means the latest edit wins, whoever made it.</p>
-<div class="scroll"><table class="own-t"><thead><tr><th>Object</th><th>Field</th><th>Owner</th><th>Why</th><th>Native sync rule</th></tr></thead>
-<tbody><tr><td>Company</td><td>Name</td><td><b>Salesforce</b></td><td>Sales keeps the legal account name.</td><td>Always use Salesforce</td></tr><tr><td>Company</td><td>Phone</td><td><b>Salesforce</b></td><td>Account data, maintained by sales.</td><td>Always use Salesforce</td></tr><tr><td>Company</td><td>Industry</td><td><b>Salesforce</b></td><td>Account data, maintained by sales; drives territory and reporting.</td><td>Always use Salesforce</td></tr><tr><td>Company</td><td>Employees</td><td><b>Salesforce</b></td><td>Account sizing used for segmentation in sales.</td><td>Always use Salesforce</td></tr><tr><td>Company</td><td>City</td><td><b>Salesforce</b></td><td>Billing address lives with the account.</td><td>Always use Salesforce</td></tr><tr><td>Contact</td><td>First name</td><td><b>HubSpot</b></td><td>Captured on forms; the person typed it themselves.</td><td>None fits. Two-way is the closest</td></tr><tr><td>Contact</td><td>Last name</td><td><b>HubSpot</b></td><td>Captured on forms; the person typed it themselves.</td><td>None fits. Two-way is the closest</td></tr><tr><td>Contact</td><td>Title</td><td><b>HubSpot</b></td><td>Forms and enrichment refresh it more often than reps do.</td><td>None fits. Two-way is the closest</td></tr><tr><td>Contact</td><td>Phone</td><td><b>HubSpot</b></td><td>Forms and enrichment refresh it more often than reps do.</td><td>None fits. Two-way is the closest</td></tr><tr><td>Deal</td><td>Name</td><td><b>Salesforce</b></td><td>The opportunity is run in Salesforce.</td><td>Always use Salesforce</td></tr><tr><td>Deal</td><td>Amount</td><td><b>Salesforce</b></td><td>Forecast and commission are computed from it.</td><td>Always use Salesforce</td></tr><tr><td>Deal</td><td>Stage</td><td><b>Salesforce</b></td><td>Reps move stages in Salesforce; it drives the forecast.</td><td>Always use Salesforce</td></tr><tr><td>Deal</td><td>Close date</td><td><b>Salesforce</b></td><td>Forecast timing; reps own it.</td><td>Always use Salesforce</td></tr></tbody></table></div></details>
-<details class="take"><summary>Test a duplicate rule on a company that isn't one <span>before it stops an integration</span></summary>
-<p>I set a Salesforce duplicate rule to warn on similar account names or the same website. In the browser a rep sees
-the warning and can save anyway. Through the API there's no warning: the save is refused unless the caller tells
-Salesforce to save regardless. The rule caught the real duplicates. It also refused “Quilova Security Advisors”, a
-different company with its own website, because the name was close to an existing account.</p>
-<p>Before turning on a rule with fuzzy name matching, save a legitimate company with a similar name through the API,
-the way your integrations write. If it's refused, take name matching out of that rule, or have the integration save
-anyway and send the match to a person.</p></details>
-</section>
+<section><h2>What Salesforce does on its own</h2>
+<p class="prose">Before building anything, I configured what Salesforce offers: matching rules on company name or
+website and on email, duplicate rules, and a rule that a new contact needs an account
+(<a href="https://github.com/hdaguerre/crm-reconcile/blob/master/salesforce">the setup, deployable</a>). They catch duplicates inside Salesforce at the moment of
+saving. They can't see HubSpot, so they can't find a record missing from one side or a field the two systems
+disagree on. That's the part left to build.</p>
+<p class="prose">One thing to check in any org: the duplicate rules are set to warn. In the browser, a rep can save
+anyway. Through the API, the save is refused unless the caller says to save regardless. The fuzzy name rule refused
+a legitimate company with its own website (<a href="https://github.com/hdaguerre/crm-reconcile/blob/master/docs/proof/salesforce-rules.md">proof</a>). Test a rule
+on a company that isn't a duplicate, through the API, before your integrations write through it.</p></section>
 
 <section class="limits"><h2>What this doesn't cover</h2>
 <ul><li><b>Leads.</b> It models accounts, contacts and opportunities, not the Salesforce Lead object.</li>
 <li><b>The native connector.</b> It wasn't installed here. In a real org I'd start there: whether HubSpot contacts
 arrive as Leads or Contacts, which segment is allowed to sync, and the rule on each field.</li>
 <li><b>Real mess.</b> The data is synthetic, 1,928 records across both systems, and I planted the problems myself.</li></ul>
-<p class="proof"><b>Does it work?</b> It found 40 of 40 planted problems with
-0 false flags, for $0.0108 in Claude calls. That proves the checks run
-correctly. It doesn't predict the hit rate on a real org.</p></section>
+</section>
 
-<details id="findings"><summary>Show all 201 findings</summary>
+<details class="take"><summary>Four checks to run on your own Salesforce org <span>read-only</span></summary>
+<p>Paste each into the Developer Console's Query Editor. Any rows returned are records to look at.</p><div class="check"><b>Accounts sharing a website</b><button class="copy">Copy</button><pre>SELECT Website, COUNT(Id) FROM Account WHERE Website != null GROUP BY Website HAVING COUNT(Id) &gt; 1</pre></div><div class="check"><b>Contacts sharing an email</b><button class="copy">Copy</button><pre>SELECT Email, COUNT(Id) FROM Contact WHERE Email != null GROUP BY Email HAVING COUNT(Id) &gt; 1</pre></div><div class="check"><b>Contacts with no account</b><button class="copy">Copy</button><pre>SELECT Id, Name, Email FROM Contact WHERE AccountId = null</pre></div><div class="check"><b>Open deals past their close date</b><button class="copy">Copy</button><pre>SELECT Id, Name, StageName, CloseDate, Owner.Name FROM Opportunity WHERE IsClosed = false AND CloseDate &lt; TODAY ORDER BY CloseDate</pre></div></details>
+<details id="findings"><summary>All 201 findings from the test run</summary>
 <p class="hint">40 problems, plus 161 records that exist in both systems but aren't
 paired by id yet. 209 companies, 605 contacts and 150 deals per system.</p>
 <div class="filters" role="toolbar" aria-label="Filter findings">
@@ -1356,7 +1382,7 @@ paired by id yet. 209 companies, 605 contacts and 150 deals per system.</p>
 <div class="foot"><span class="tag ok">✓ planted issue I39</span><span class="grow"></span><span class="muted">Left to a person: the engine never applies this kind of fix.</span></div></div></details></div></details>
 
 <footer>No real company or person appears here. Run of 2026-12-30, judge model
-<code>anthropic/claude-opus-5.6</code>.</footer>
+<code>anthropic/claude-opus-5.6</code>. <a href="https://github.com/hdaguerre/crm-reconcile/">Code</a></footer>
 </main><script>
 (() => {
   const rows = [...document.querySelectorAll('#list .row')];

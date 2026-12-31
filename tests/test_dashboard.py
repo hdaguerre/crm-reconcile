@@ -1,17 +1,21 @@
 import copy
 import json
+import re
 from pathlib import Path
 
 import pytest
 import requests
 
-from crm_reconcile.dashboard import APPROVABLE, render, serve
-from crm_reconcile.engine import diagnose
+from crm_reconcile.dashboard import APPROVABLE, REPO, render, render_files, serve
+from crm_reconcile.engine import CONFIDENCE_BAR, NAME_SIMILARITY, diagnose
+from crm_reconcile.judge import FIELDS as JUDGE_FIELDS, MAX_FIELD
+from crm_reconcile.seed import OPEN_STAGES
 from crm_reconcile.score import score
 from snapshots import TODAY, generated
 from test_engine import FakeJudge
 
-OWNERSHIP = json.loads((Path(__file__).parent.parent / "ownership.json").read_text())
+ROOT = Path(__file__).parent.parent
+OWNERSHIP = json.loads((ROOT / "ownership.json").read_text())
 
 
 @pytest.fixture(scope="module")
@@ -37,37 +41,52 @@ def test_the_public_page_shows_the_result_every_finding_and_the_ownership_table_
     assert 'data-approve="' not in page and '<meta name="approve-token"' not in page
 
 
-def test_the_public_page_opens_on_the_readout_with_the_long_lists_closed(run):
+def test_the_public_page_is_the_method_with_the_findings_closed(run):
     findings, s = run
     page = render(findings, s, OWNERSHIP)
-    readout, everything = page.split('<details id="findings"', 1)
-    assert not everything.startswith(" open")
-    assert 'class="row"' not in readout
-    assert readout.count('class="problem"') == 5
-    assert "Lead" in readout and "synthetic" in readout.lower()
+    method, everything = page.split('<details id="findings"', 1)
+    assert not everything.startswith(" open") and 'class="row"' not in method
+    assert method.count('class="mstep"') == 7
+    assert "Lead" in method and "synthetic" in method.lower()
 
 
-def test_the_example_deal_is_an_open_one_with_both_amounts(run):
+def test_every_step_links_to_code_and_a_test_that_exist(run):
     findings, s = run
     page = render(findings, s, OWNERSHIP)
-    f = next(f for f in findings["findings"] if f.get("field") == "amount"
-             and not f["records"][0]["detail"].startswith("closed"))
-    card = page.split('data-problem="field_conflict"', 1)[1].split("</article>", 1)[0]
-    assert all(f"${v:,}" in card for v in f["values"].values())
+    for step in page.split('class="mstep"')[1:]:
+        step = step.split("</article>", 1)[0]
+        code = re.findall(rf'href="{re.escape(REPO)}(src/[^"#]+)(?:#L\d+)?"', step)
+        tests = re.findall(rf'href="{re.escape(REPO)}(tests/[^"#]+)#L\d+"[^>]*>(test_\w+)<', step)
+        assert code and tests, step[:120]
+        assert all((ROOT / path).is_file() for path in code)
+        for path, name in tests:
+            assert f"def {name}(" in (ROOT / path).read_text(), name
 
 
-def test_the_page_gives_a_reader_checks_to_run_on_their_own_org(run):
+def test_the_thresholds_on_the_page_are_the_ones_the_engine_uses(run):
     findings, s = run
     page = render(findings, s, OWNERSHIP)
-    assert "FROM Contact WHERE AccountId = null" in page
-    assert "IsClosed = false AND CloseDate &lt; TODAY" in page
+    assert f"{NAME_SIMILARITY:.0%}" in page and f"{CONFIDENCE_BAR:.2f}" in page
+    assert f"{MAX_FIELD} characters" in page and all(f in page for f in JUDGE_FIELDS)
+    assert all(stage in page for stage in OPEN_STAGES)
+
+
+def test_the_ownership_table_names_the_native_sync_rule_for_each_field(run):
+    findings, s = run
+    page = render(findings, s, OWNERSHIP)
     assert "Always use Salesforce" in page and "Two-way" in page
 
 
-def test_a_run_without_one_of_the_problem_types_still_renders(run):
+def test_the_file_report_shows_one_card_per_problem_type_found(run):
     findings, s = run
-    findings = findings | {"findings": [f for f in findings["findings"] if f["type"] != "stale"]}
-    assert render(findings, s, OWNERSHIP).count('class="problem"') == 4
+    report = render_files(findings, OWNERSHIP, [])
+    assert report.count('class="problem"') == 5
+    f = next(f for f in findings["findings"] if f.get("field") == "amount"
+             and not f["records"][0]["detail"].startswith("closed"))
+    card = report.split('data-problem="field_conflict"', 1)[1].split("</article>", 1)[0]
+    assert all(f"${v:,}" in card for v in f["values"].values())
+    no_stale = findings | {"findings": [f for f in findings["findings"] if f["type"] != "stale"]}
+    assert render_files(no_stale, OWNERSHIP, []).count('class="problem"') == 4
 
 
 def test_record_text_is_escaped(run):

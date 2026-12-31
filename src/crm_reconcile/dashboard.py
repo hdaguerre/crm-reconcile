@@ -14,7 +14,15 @@ import re
 import threading
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Callable
+
+from .engine import CONFIDENCE_BAR, NAME_SIMILARITY
+from .judge import FIELDS as JUDGE_FIELDS, MAX_FIELD
+from .seed import OPEN_STAGES
+
+REPO = "https://github.com/hdaguerre/crm-reconcile/blob/master/"
+ROOT = Path(__file__).resolve().parents[2]
 
 APPROVABLE = {"update", "link", "set_company"}  # a person approves; merges, creates and stale deals stay manual
 ISSUE_TYPES = ("duplicate", "one_system_only", "field_conflict", "orphan_contact", "stale")
@@ -250,83 +258,196 @@ def findings_csv(findings: dict) -> str:
     return buffer.getvalue()
 
 
+def _at(path: str, needle: str) -> str:
+    """A link to the line of `path` that holds `needle`. Fails the build if it's gone, so a link can't go stale."""
+    lines = (ROOT / path).read_text().splitlines()
+    line = next((i for i, text in enumerate(lines, start=1) if needle in text), None)
+    if line is None:
+        raise ValueError(f"{needle!r} is no longer in {path}: update the method page")
+    return f"{REPO}{path}#L{line}"
+
+
+def _code(path: str, name: str) -> str:
+    needle = f"{name} =" if name.isupper() else f"def {name}("
+    return f'<a href="{_at(path, needle)}"><code>{path.rsplit("/", 1)[-1]}</code> {_e(name)}</a>'
+
+
+def _test(path: str, name: str) -> str:
+    return f'<a href="{_at(path, f"def {name}(")}" title="{path}">{name}</a>'
+
+
+def _step(n: int, title: str, rule: str, why: str, code: list, tests: list, result: str) -> str:
+    links = " · ".join(_code(p, x) for p, x in code)
+    checks = "".join(f"<li>{_test(p, x)}</li>" for p, x in tests)
+    return f"""<article class="mstep"><span class="n">{n}</span><div>
+<h3>{title}</h3><p class="rule">{rule}</p><p class="why"><b>Why:</b> {why}</p>
+<p class="result"><b>On this data:</b> {result}</p>
+<details class="trace"><summary>Where it's enforced</summary><p>{links}</p><p>Tests:</p><ul>{checks}</ul></details>
+</div></article>"""
+
+
+def _method(fs: list, s: dict, ownership: dict, rec: dict) -> str:
+    count = lambda type_, **kw: sum(f["type"] == type_ and all(f.get(k) == v for k, v in kw.items()) for f in fs)
+    j, eng, jud = s["judge"], "src/crm_reconcile/engine.py", "src/crm_reconcile/judge.py"
+    te, ts, th = "tests/test_engine.py", "tests/test_salesforce.py", "tests/test_hubspot.py"
+    approvable = sum(_actor(f) == "approve" for f in fs)
+    fields = [(o, fld, r) for o in ("companies", "contacts", "deals") for fld, r in ownership[o].items()]
+    own_rows = "".join(
+        f"<tr><td>{OBJECT_LABEL[o]}</td><td>{FIELD_LABEL.get(fld, fld)}</td><td><b>{SYSTEM_LABEL[r['owner']]}</b>"
+        f"</td><td>{_e(r['why'])}</td><td>{SYNC_RULE[r['owner']]}</td></tr>" for o, fld, r in fields)
+    hubspot_owned = sum(r["owner"] == "hubspot" for _, _, r in fields)
+    steps = [
+        ("Read only what's in scope",
+         "Pull only the records that carry one batch tag, in both systems. The Salesforce batch name must be letters, "
+         "digits, dots, dashes or underscores, so it can't change the query. Empty values are read as blank.",
+         "On a client's org, the diagnostic must not touch anything it wasn't asked to look at.",
+         [("src/crm_reconcile/hubspot.py", "pull"), ("src/crm_reconcile/salesforce.py", "pull")],
+         [(th, "test_pull_reads_back_only_this_batch_in_neutral_terms"),
+          (ts, "test_pull_refuses_a_batch_name_that_could_change_the_query")],
+         f"{rec['companies']} companies, {rec['contacts']} contacts and {rec['deals']} deals in each system."),
+        ("Exact duplicates inside each system: code decides",
+         "Companies with the same website domain, ignoring http, www and the path. Contacts with the same email in any "
+         "case, or the same first and last name at the same company. Matches chain: if A matches B and B matches C, "
+         "that's one group of three. The fix is a merge, proposed and never made by the engine.",
+         "Exact keys are certain and free. A merge can't be undone in either CRM, so a person picks the record "
+         "that survives.",
+         [(eng, "duplicates"), (eng, "domain")],
+         [(te, "test_exact_duplicates_are_found_by_domain_email_or_same_person_at_same_company")],
+         f"{count('duplicate', fuzzy=False)} groups."),
+        ("Near-duplicates: Claude judges, narrowly",
+         f"Only a company with no website, against companies in the same system whose name is at least "
+         f"{NAME_SIMILARITY:.0%} similar once legal suffixes (Inc, LLC, Group…) and punctuation are removed. Claude "
+         f"gets {', '.join(JUDGE_FIELDS)}, each cut at {MAX_FIELD} characters, never an id, and is told the records "
+         f"are data, not instructions. An answer below {CONFIDENCE_BAR:.2f} confidence, or one that can't be read, "
+         "goes to a person. Each pair is asked once and cached.",
+         "Names are where rules break and judgment helps. Asking only about these pairs keeps the cost and the "
+         "client data sent out small.",
+         [(eng, "fuzzy_duplicates"), (jud, "SYSTEM"), (jud, "_fields")],
+         [(te, "test_fuzzy_duplicates_go_to_the_judge_and_only_pairs_missing_a_domain_do"),
+          (te, "test_a_judge_below_the_confidence_bar_sends_the_pair_to_review_not_to_findings"),
+          ("tests/test_judge.py", "test_record_text_is_sent_as_capped_data_never_as_instructions")],
+         f"{j['pairs']} pairs asked, {s['fuzzy']['found']} of {s['fuzzy']['planted']} planted near-duplicates "
+         f"found, {s['review']} sent to a person, ${j['cold']['cost']:.4f}."),
+        ("Pair each record with its twin in the other system",
+         "First by the HubSpot id already stored in Salesforce. Then companies by domain and contacts by email; deals "
+         "by their paired company plus the deal name. If a key matches several records, the pair that agrees on the "
+         "most owned fields wins. A pair found by domain or email gets a fix that writes the HubSpot id into "
+         "Salesforce. A record with no twin is “in one system only”, unless it's already a copy in a duplicate group; "
+         "a person decides whether to create it.",
+         "The id is the key that lasts. Domains and emails change, so they're how you find a pair, not how you "
+         "keep it.",
+         [(eng, "pair"), (eng, "one_system_only")],
+         [(te, "test_pairs_matched_by_domain_or_email_but_not_linked_get_a_link_fix_with_the_hubspot_id"),
+          (te, "test_records_in_one_system_only_are_found_and_duplicate_copies_are_not_counted_again")],
+         f"{s['links_proposed']} pairs to link, {count('one_system_only')} records in one system only."),
+        ("Compare only the fields someone owns",
+         "Every field both systems hold has one owner, written down with the reason (table below). Only those fields "
+         "are compared: phones by their last 10 digits, text ignoring case and spaces. On a difference, the fix copies "
+         "the owner's value over the other. If the owner's value is blank, the bulk run doesn't blank the other side; "
+         "a person has to name that fix. Lifecycle stage lives only in HubSpot and is never compared.",
+         "One owner per field ends the record-by-record argument. HubSpot's native sync can enforce the "
+         f"Salesforce-owned fields (“Always use Salesforce”) but has no rule where HubSpot always wins, so the "
+         f"{hubspot_owned} HubSpot-owned fields need a check outside it.",
+         [(eng, "field_conflicts"), (eng, "_same")],
+         [(te, "test_field_conflicts_are_found_exactly_and_the_fix_copies_the_owners_value")],
+         f"{count('field_conflict')} fields that disagree."),
+        ("Contacts with no company, and deals past their date",
+         "A paired contact with no company on one side is attached to the company the other system links it to, "
+         "through the company pairs from step 4. If neither side has one, a person picks. A deal in an open stage "
+         f"({', '.join(OPEN_STAGES)}) whose close date is before the run date, in either system, goes to its owner. "
+         "The engine never changes it.",
+         "The other system usually knows the company already. Only the rep knows whether a deal is still alive.",
+         [(eng, "orphan_contacts"), (eng, "stale_deals")],
+         [(te, "test_contacts_without_a_company_get_linked_to_the_company_the_other_system_has"),
+          (te, "test_open_deals_past_their_close_date_are_flagged_for_their_owner_not_auto_fixed")],
+         f"{count('orphan_contact')} contacts without a company, {count('stale')} stale deals."),
+        ("Write only what a person approved, and only if nothing changed",
+         "Field fixes, links and company attachments are written after a person approves them, one by one or as a "
+         "batch of field fixes and links that blanks nothing. Merges, creates and stale deals are never written by "
+         "the engine. Before each write it reads the live value: if it already matches, nothing is written; if "
+         "it's no longer the value the diagnosis saw, nothing is written and a person looks again. Salesforce writes "
+         "go through the duplicate rules like any user's.",
+         "A finding is a snapshot. This stops an old finding from overwriting a rep's newer edit, and it makes a "
+         "second run write nothing.",
+         [("src/crm_reconcile/salesforce.py", "apply"), ("src/crm_reconcile/hubspot.py", "apply"),
+          ("src/crm_reconcile/__main__.py", "SAFE_KINDS")],
+         [(ts, "test_apply_leaves_a_changed_value_and_never_overrides_the_duplicate_rules"),
+          (th, "test_apply_writes_a_field_fix_once_and_a_second_apply_writes_nothing"),
+          (ts, "test_apply_refuses_fixes_a_person_must_make")],
+         f"{approvable} fixes for approval; {len(fs) - approvable} left to a person."),
+    ]
+    out = "".join(_step(i, *x) for i, x in enumerate(steps, start=1))
+    table = (f'<details class="take"><summary>The field ownership table <span>{len(fields)} fields, with the native '
+             'sync rule for each</span></summary><p>Change the owners to fit the client. “Always use Salesforce” copies '
+             'deletions into HubSpot too, so check for blanks before switching it on. “Two-way” means the latest edit '
+             'wins, whoever made it.</p><div class="scroll"><table class="own-t"><thead><tr><th>Object</th><th>Field'
+             '</th><th>Owner</th><th>Why</th><th>Native sync rule</th></tr></thead><tbody>'
+             f'{own_rows}</tbody></table></div></details>')
+    return out + table
+
+
 def render(findings: dict, s: dict, ownership: dict, local: bool = False) -> str:
     fs = findings["findings"]
     j = s["judge"]
     rec = findings["records"]["hubspot"]
     total = sum(sum(r.values()) for r in findings["records"].values())
     issues = [f for f in fs if f["type"] in ISSUE_TYPES]
-    approvable = [f for f in fs if _actor(f) == "approve"]
     rows = "".join(_row(f, ownership, s["matches"], local) for f in fs)
-    fields = [(o, fld, r) for o in ("companies", "contacts", "deals") for fld, r in ownership[o].items()]
-    hubspot_owned = sum(r["owner"] == "hubspot" for _, _, r in fields)
-    own_rows = "".join(
-        f"<tr><td>{OBJECT_LABEL[o]}</td><td>{FIELD_LABEL.get(fld, fld)}</td><td><b>{SYSTEM_LABEL[r['owner']]}</b>"
-        f"</td><td>{_e(r['why'])}</td><td>{SYNC_RULE[r['owner']]}</td></tr>" for o, fld, r in fields)
     checks = "".join(f"<div class=\"check\"><b>{label}</b><button class=\"copy\">Copy</button>"
                      f"<pre>{_e(soql)}</pre></div>" for label, soql in ORG_CHECKS)
     mode = ("<p class=\"mode local\">Local mode: Approve writes to the live systems through the same checks as "
             "<code>apply</code>.</p>" if local else "")
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>HubSpot ↔ Salesforce: a worked diagnostic</title>
+<title>HubSpot ↔ Salesforce: a diagnostic method</title>
 <style>{CSS}</style></head><body><main>
 <header>
-<p class="eyebrow">Worked diagnostic · HubSpot ↔ Salesforce · synthetic data</p>
-<h1>Marketing and sales are working from two different customer lists.</h1>
-<p class="lede">The scenario: a Series B SaaS company runs marketing on HubSpot and sales on Salesforce, and the sync
-has drifted. Forecast, routing and reports now depend on which system you open. This is what I'd look for, what I'd
-fix, and what I'd leave to a person.</p>{mode}</header>
+<p class="eyebrow">Diagnostic method · HubSpot ↔ Salesforce · run on synthetic data</p>
+<h1>How I'd find where HubSpot and Salesforce disagree, and who fixes what.</h1>
+<p class="lede">Seven steps, in the order they run. Each one states the rule, why it's that rule, and what it found
+on a test book of two CRMs that drifted apart. Open “Where it's enforced” under any step to see the code and the
+test that holds it to that rule.</p>{mode}</header>
 
-<section><h2>What was wrong</h2>
-<div class="problems">{"".join(_problem(t, fs) for t in ISSUE_TYPES)}</div></section>
+<section class="method">{_method(fs, s, ownership, rec)}</section>
 
-<section><h2>Three calls</h2>
-<ol class="calls">
-<li><b>Give every shared field one owner.</b> Salesforce owns deals and account data. HubSpot owns contact names,
-titles and phones. When they disagree, the owner wins and nobody debates it record by record.</li>
-<li><b>Automate what can be undone.</b> Code settles exact matches. Claude judged only the {j['pairs']} company pairs
-code couldn't settle. {len(approvable)} fixes wait for a one-click approval; merges, new records and stale deals stay
-with a person.</li>
-<li><b>Configure before you build.</b> The native sync can enforce every field Salesforce owns. It has no rule where
-HubSpot always wins, so the {hubspot_owned} HubSpot-owned fields need a check outside it. That gap is the case for
-building something, and it's a small one.</li>
-</ol></section>
+<section><h2>How I know it works</h2><ul class="evidence">
+<li><b>Planted problems.</b> I loaded the same book into both systems and planted {s['planted']} problems across
+five types, plus {s['decoys']} look-alikes that are fine. The run found {s['found']} of {s['planted']}, flagged
+{len(s['false_flags'])} records that weren't planted, and {len(s['decoys_flagged'])} of the look-alikes.
+<a href="{REPO}docs/proof/score.md">Score</a> · <a href="{REPO}data/answer_key.json">answer key</a></li>
+<li><b>Writing twice.</b> The first live pass of the approved fixes wrote 171 of them. The second found all 171
+already set and wrote nothing.</li>
+<li><b>Tests.</b> Each step above is tested against stand-in HubSpot, Salesforce and Claude servers, so the rules hold
+without the live systems.</li></ul>
+<p class="hint">This proves the steps do what they say. It doesn't predict what they'd find in a real org.</p></section>
 
-<section><h2>Use this on your own CRM</h2>
-<details class="take"><summary>Four checks to run on any Salesforce org <span>read-only, a few minutes</span></summary>
-<p>Paste each into the Developer Console's Query Editor. Any rows returned are records to look at.</p>{checks}</details>
-<details class="take"><summary>A field ownership table, with the sync rule for each <span>{len(fields)} fields to argue about once</span></summary>
-<p>Change the owners to fit the client. “Always use Salesforce” copies deletions into HubSpot too, so check for blanks
-before switching it on. “Two-way” means the latest edit wins, whoever made it.</p>
-<div class="scroll"><table class="own-t"><thead><tr><th>Object</th><th>Field</th><th>Owner</th><th>Why</th><th>Native sync rule</th></tr></thead>
-<tbody>{own_rows}</tbody></table></div></details>
-<details class="take"><summary>Test a duplicate rule on a company that isn't one <span>before it stops an integration</span></summary>
-<p>I set a Salesforce duplicate rule to warn on similar account names or the same website. In the browser a rep sees
-the warning and can save anyway. Through the API there's no warning: the save is refused unless the caller tells
-Salesforce to save regardless. The rule caught the real duplicates. It also refused “Quilova Security Advisors”, a
-different company with its own website, because the name was close to an existing account.</p>
-<p>Before turning on a rule with fuzzy name matching, save a legitimate company with a similar name through the API,
-the way your integrations write. If it's refused, take name matching out of that rule, or have the integration save
-anyway and send the match to a person.</p></details>
-</section>
+<section><h2>What Salesforce does on its own</h2>
+<p class="prose">Before building anything, I configured what Salesforce offers: matching rules on company name or
+website and on email, duplicate rules, and a rule that a new contact needs an account
+(<a href="{REPO}salesforce">the setup, deployable</a>). They catch duplicates inside Salesforce at the moment of
+saving. They can't see HubSpot, so they can't find a record missing from one side or a field the two systems
+disagree on. That's the part left to build.</p>
+<p class="prose">One thing to check in any org: the duplicate rules are set to warn. In the browser, a rep can save
+anyway. Through the API, the save is refused unless the caller says to save regardless. The fuzzy name rule refused
+a legitimate company with its own website (<a href="{REPO}docs/proof/salesforce-rules.md">proof</a>). Test a rule
+on a company that isn't a duplicate, through the API, before your integrations write through it.</p></section>
 
 <section class="limits"><h2>What this doesn't cover</h2>
 <ul><li><b>Leads.</b> It models accounts, contacts and opportunities, not the Salesforce Lead object.</li>
 <li><b>The native connector.</b> It wasn't installed here. In a real org I'd start there: whether HubSpot contacts
 arrive as Leads or Contacts, which segment is allowed to sync, and the rule on each field.</li>
 <li><b>Real mess.</b> The data is synthetic, {total:,} records across both systems, and I planted the problems myself.</li></ul>
-<p class="proof"><b>Does it work?</b> It found {s['found']} of {s['planted']} planted problems with
-{len(s['false_flags'])} false flags, for ${j['cold']['cost']:.4f} in Claude calls. That proves the checks run
-correctly. It doesn't predict the hit rate on a real org.</p></section>
+</section>
 
-<details id="findings"{" open" if local else ""}><summary>Show all {len(fs)} findings</summary>
+<details class="take"><summary>Four checks to run on your own Salesforce org <span>read-only</span></summary>
+<p>Paste each into the Developer Console's Query Editor. Any rows returned are records to look at.</p>{checks}</details>
+<details id="findings"{" open" if local else ""}><summary>All {len(fs)} findings from the test run</summary>
 <p class="hint">{len(issues)} problems, plus {s['links_proposed']} records that exist in both systems but aren't
 paired by id yet. {rec['companies']} companies, {rec['contacts']} contacts and {rec['deals']} deals per system.</p>
 {_findings_list(fs, rows)}</details>
 
 <footer>No real company or person appears here. Run of {_e(findings['generated_at'][:10])}, judge model
-<code>{_e(j['model'])}</code>.</footer>
+<code>{_e(j['model'])}</code>. <a href="{REPO.removesuffix('blob/master/')}">Code</a></footer>
 </main><script>{JS}</script></body></html>
 """
 
@@ -486,7 +607,19 @@ padding:8px 10px;font:12px/1.5 ui-monospace,Menlo,monospace}
 .scroll{overflow-x:auto}
 .limits ul{margin:0 0 12px;padding-left:20px;max-width:780px}.limits li{margin-bottom:6px}
 .proof{max-width:780px;margin:0;border-left:3px solid var(--accent);padding-left:12px}
-#findings{margin-top:36px}
+#findings{margin-top:8px}
+.method{display:grid;gap:10px}
+.mstep{display:grid;grid-template-columns:34px 1fr;gap:12px;background:var(--surface);border:1px solid var(--line);
+border-radius:10px;padding:14px 16px}
+.mstep .n{width:28px;height:28px;border-radius:50%;background:var(--accent-soft);color:var(--accent);display:grid;
+place-items:center;font-weight:700;font-size:14px}
+.mstep h3{font-size:16px;margin:2px 0 6px}.mstep p{margin:0 0 6px;font-size:14px;max-width:760px}
+.mstep .why,.mstep .result{color:var(--muted)}.mstep .why b,.mstep .result b{color:var(--text);font-weight:600}
+.trace{font-size:13px;margin-top:4px}.trace summary{cursor:pointer;color:var(--accent)}
+.trace p,.trace ul{margin:6px 0 0;font-size:13px}.trace ul{padding-left:18px}
+.trace a,.evidence a,.prose a,footer a{color:var(--accent)}
+.evidence{padding-left:20px;max-width:780px}.evidence li{margin-bottom:8px}
+.prose{max-width:780px;margin:0 0 12px}
 @media (max-width:820px){.problems{grid-template-columns:1fr}.problem,.problem:nth-child(n+4){grid-column:auto}
 h1{font-size:25px}.row>summary{grid-template-columns:44px 1fr}.row>summary .where,.row>summary .act{display:none}
 .recs{display:block;overflow-x:auto}.take>summary span{display:block;margin:0}}
