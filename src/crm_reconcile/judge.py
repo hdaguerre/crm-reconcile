@@ -1,7 +1,7 @@
 """The judge: asks Claude (through OpenRouter) whether two company records with no shared domain are the same company.
 
 Only the fields a person would compare are sent: never ids or seed keys. Answers are cached on disk by the pair's
-content, so a rerun costs nothing. An answer that can't be read comes back with confidence 0, which sends the pair
+content, with what each cost to ask, so a rerun costs nothing and still reports what a cold run costs (`cold`). An answer that can't be read comes back with confidence 0, which sends the pair
 to a person, and isn't cached.
 """
 import hashlib
@@ -28,8 +28,10 @@ SYSTEM = (
 class Judge:
     def __init__(self, http: Http, model: str, cache_path: Path):
         self.http, self.model, self.cache_path = http, model, Path(cache_path)
-        self.cache = json.loads(self.cache_path.read_text()) if self.cache_path.exists() else {}
-        self.stats = {"calls": 0, "cached": 0, "input_tokens": 0, "output_tokens": 0, "cost": 0.0}
+        cache = json.loads(self.cache_path.read_text()) if self.cache_path.exists() else {}
+        self.cache = {k: v for k, v in cache.items() if "answer" in v}  # older entries, without cost, are re-asked
+        self.stats = {"calls": 0, "cached": 0, "input_tokens": 0, "output_tokens": 0, "cost": 0.0,
+                      "cold": {"input_tokens": 0, "output_tokens": 0, "cost": 0.0}}
 
     @classmethod
     def connect(cls, api_key: str, model: str, cache_path: Path) -> "Judge":
@@ -41,27 +43,35 @@ class Judge:
         key = hashlib.sha256(json.dumps([self.model, pair], sort_keys=True).encode()).hexdigest()
         if key in self.cache:
             self.stats["cached"] += 1
-            return self.cache[key]
-        answer = self._ask(pair)
+            self._count(self.stats["cold"], self.cache[key]["spent"])
+            return self.cache[key]["answer"]
+        answer, spent = self._ask(pair)
+        self.stats["calls"] += 1
+        self._count(self.stats, spent)
+        self._count(self.stats["cold"], spent)
         if answer is None:
             return {"same": False, "confidence": 0.0, "reason": "The judge's answer could not be read."}
-        self.cache[key] = answer
+        self.cache[key] = {"answer": answer, "spent": spent}
         self.cache_path.parent.mkdir(parents=True, exist_ok=True)
         self.cache_path.write_text(json.dumps(self.cache, indent=1, sort_keys=True))
         return answer
 
-    def _ask(self, pair: list[dict]) -> dict | None:
+    @staticmethod
+    def _count(into: dict, spent: dict) -> None:
+        for k in ("input_tokens", "output_tokens"):
+            into[k] += spent[k]
+        into["cost"] = round(into["cost"] + spent["cost"], 6)
+
+    def _ask(self, pair: list[dict]) -> tuple[dict | None, dict]:
         body = {"model": self.model, "max_tokens": 4000, "usage": {"include": True},
                 "messages": [{"role": "system", "content": SYSTEM},
                              {"role": "user", "content": "Record A:\n" + json.dumps(pair[0], indent=1)
                               + "\n\nRecord B:\n" + json.dumps(pair[1], indent=1)}]}
         out = self.http.request("POST", "/chat/completions", json=body)
-        self.stats["calls"] += 1
         usage = out.get("usage") or {}
-        self.stats["input_tokens"] += usage.get("prompt_tokens", 0)
-        self.stats["output_tokens"] += usage.get("completion_tokens", 0)
-        self.stats["cost"] = round(self.stats["cost"] + float(usage.get("cost") or 0), 6)
-        return _parse((out.get("choices") or [{}])[0].get("message", {}).get("content") or "")
+        spent = {"input_tokens": usage.get("prompt_tokens", 0), "output_tokens": usage.get("completion_tokens", 0),
+                 "cost": float(usage.get("cost") or 0)}
+        return _parse((out.get("choices") or [{}])[0].get("message", {}).get("content") or ""), spent
 
 
 def _fields(record: dict) -> dict:

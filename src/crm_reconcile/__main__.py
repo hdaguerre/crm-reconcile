@@ -1,5 +1,5 @@
 """Command line: `seed` loads the test data, `prove-rules` tests the Salesforce rules, `diagnose` writes the findings,
-`apply` writes the fixes a person approved, `score` measures the findings against the answer key."""
+`apply` writes the fixes a person approved, `score` measures the findings against the answer key, `dashboard` builds the page (and serves it locally)."""
 import argparse
 import json
 import os
@@ -14,7 +14,7 @@ from .hubspot import API as HUBSPOT_API, HubSpot
 from . import rule_proof
 from .engine import Snapshot, diagnose as run_diagnosis
 from .judge import MODEL, Judge
-from . import score as scoring
+from . import dashboard as board, score as scoring
 from .salesforce import Salesforce
 from .seed import generate
 
@@ -143,6 +143,28 @@ def score(args) -> None:
     print(out.read_text())
 
 
+def dashboard(args) -> None:
+    import secrets
+    if not (FINDINGS.exists() and ANSWER_KEY.exists()):
+        raise SystemExit("need out/findings.json and data/answer_key.json: run `seed` and `diagnose` first")
+    findings, key = json.loads(FINDINGS.read_text()), json.loads(ANSWER_KEY.read_text())
+    result, ownership = scoring.score(findings, key), json.loads((ROOT / "ownership.json").read_text())
+    if not args.serve:
+        out = ROOT / "site" / "index.html"
+        out.parent.mkdir(exist_ok=True)
+        out.write_text(board.render(findings, result, ownership))
+        print(f"public, read-only page -> {out.relative_to(ROOT)}")
+        return
+    token = secrets.token_urlsafe(24)
+    page = board.render(findings, result, ownership, token=token)
+    server = board.serve(page, findings, lambda: dict(zip(("hubspot", "salesforce"), _systems())), token, args.port)
+    print(f"local page with Approve: {server.url}  (Ctrl+C stops it)", flush=True)
+    try:
+        server.wait()
+    except KeyboardInterrupt:
+        server.close()
+
+
 def main() -> None:
     load_dotenv(ROOT / ".env")
     parser = argparse.ArgumentParser(prog="crm_reconcile")
@@ -165,6 +187,10 @@ def main() -> None:
     p.set_defaults(func=apply)
     p = sub.add_parser("score", help="measure out/findings.json against the answer key; write docs/proof/score.md")
     p.set_defaults(func=score)
+    p = sub.add_parser("dashboard", help="build site/index.html (public, read-only), or --serve it locally with Approve")
+    p.add_argument("--serve", action="store_true", help="serve on 127.0.0.1 with working Approve buttons")
+    p.add_argument("--port", type=int, default=8765)
+    p.set_defaults(func=dashboard)
     args = parser.parse_args()
     args.func(args)
 

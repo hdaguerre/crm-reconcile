@@ -37,7 +37,8 @@ def test_asks_the_model_about_the_two_records_and_returns_its_answer(openrouter,
     prompt = json.dumps(sent["body"]["messages"])
     assert "Quilova Security, Inc." in prompt and "Austin" in prompt
     assert "co-012" not in prompt and "001A" not in prompt  # ids and the answer key never reach the model
-    assert judge.stats == {"calls": 1, "cached": 0, "input_tokens": 300, "output_tokens": 40, "cost": 0.0012}
+    assert judge.stats == {"calls": 1, "cached": 0, "input_tokens": 300, "output_tokens": 40, "cost": 0.0012,
+                           "cold": {"input_tokens": 300, "output_tokens": 40, "cost": 0.0012}}
 
 
 def test_a_pair_is_asked_once_in_either_order_and_the_answer_survives_a_rerun(openrouter, tmp_path):
@@ -50,7 +51,8 @@ def test_a_pair_is_asked_once_in_either_order_and_the_answer_survives_a_rerun(op
     again = Judge(http, "m", cache)
     assert again(A, B)["reason"] == "Different firms."
     assert len(server.requests) == 1
-    assert again.stats["calls"] == 0 and again.stats["cached"] == 1
+    assert again.stats["calls"] == 0 and again.stats["cached"] == 1 and again.stats["cost"] == 0
+    assert again.stats["cold"] == {"input_tokens": 300, "output_tokens": 40, "cost": 0.0012}  # what it cost to ask
 
 
 def test_an_answer_it_cannot_read_goes_to_a_person_and_is_asked_again_next_time(openrouter, tmp_path):

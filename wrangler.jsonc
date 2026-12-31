@@ -1,0 +1,8 @@
+{
+  // The public, read-only dashboard: site/index.html, built by `python -m crm_reconcile dashboard`.
+  "name": "crm-reconcile",
+  "compatibility_date": "2026-12-30",
+  "assets": {
+    "directory": "site"
+  }
+}

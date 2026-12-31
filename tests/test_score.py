@@ -33,6 +33,7 @@ def test_every_planted_issue_found_and_nothing_else_scores_full_marks():
     assert s["per_type"]["duplicate"] == {"planted": 2, "found": 2}
     assert s["fuzzy"] == {"planted": 1, "found": 1}
     assert s["links_proposed"] == 1 and s["review"] == 0 and s["judge"] == JUDGE
+    assert s["matches"] == {"F001": "I01", "F002": "I02", "F003": "I03", "F004": "I04"}
 
 
 def test_misses_false_flags_and_flagged_decoys_are_named():

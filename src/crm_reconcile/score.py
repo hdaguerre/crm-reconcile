@@ -37,6 +37,7 @@ def score(findings: dict, answer_key: dict) -> dict:
         "decoys_flagged": sorted(d["id"] for d in answer_key["decoys"] if extra_keys & set(d["seed_keys"])),
         "review": len(findings.get("review", [])),
         "links_proposed": sum(f["type"] == "unlinked" for f in findings["findings"]),
+        "matches": {flagged[k]["id"]: planted[k]["id"] for k in sorted(hits, key=lambda k: flagged[k]["id"])},
         "judge": findings["judge"],
     }
 
@@ -55,8 +56,9 @@ def report(s: dict, batch: str, when: str) -> str:
               f"- Sent to a person (judge below the confidence bar): {s['review']}.",
               f"- Link fixes proposed (same record in both systems, no HubSpot id in Salesforce yet): "
               f"{s['links_proposed']}.",
-              f"- Claude (`{j['model']}`): {j['pairs']} pairs judged, {j['calls']} calls, {j['cached']} from cache, "
-              f"{j['input_tokens']} input / {j['output_tokens']} output tokens, ${j['cost']:.4f}."]
+              f"- Claude (`{j['model']}`): {j['pairs']} pairs judged. With an empty cache that is {j['pairs']} calls, "
+              f"{j['cold']['input_tokens']} input / {j['cold']['output_tokens']} output tokens, "
+              f"${j['cold']['cost']:.4f}. This run: {j['calls']} calls, {j['cached']} from cache, ${j['cost']:.4f}."]
     if s["missed"]:
         lines += ["", "Missed: " + ", ".join(f"{m['id']} ({m['type']}{', in review' if m['in_review'] else ''})"
                                            for m in s["missed"])]

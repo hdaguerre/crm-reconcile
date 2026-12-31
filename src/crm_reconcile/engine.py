@@ -50,7 +50,14 @@ def _close(a: str, b: str) -> bool:
 
 
 def _ref(system: str, r: dict) -> dict:
-    return {"system": system, "id": r["id"], "seed_key": r.get("seed_key")}
+    """A record as a finding names it: where it lives, and a label and detail a person can read."""
+    if "first_name" in r:
+        label, detail = f"{r['first_name']} {r['last_name']}", r.get("email")
+    elif "stage" in r:
+        label, detail = r.get("name"), f"{r.get('stage')}, closes {r.get('close_date')}"
+    else:
+        label, detail = r.get("name"), r.get("domain")
+    return {"system": system, "id": r["id"], "seed_key": r.get("seed_key"), "label": label, "detail": detail}
 
 
 class _Groups:

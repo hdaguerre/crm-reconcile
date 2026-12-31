@@ -133,3 +133,17 @@ def test_on_generated_data_the_findings_match_the_answer_key_exactly_and_no_deco
         decoy_keys = {k for x in ds.decoys for k in x["seed_keys"]}
         assert not [f for f in d.findings if f["type"] in ISSUE_TYPES
                     and decoy_keys & {r["seed_key"] for r in f["records"]}], seed
+
+
+def test_every_record_a_finding_names_carries_a_readable_label():
+    ds, snap = generated()
+    d = diagnose(snap, FakeJudge(), OWNERSHIP, TODAY)
+    by_id = {r["id"]: r for s in ("hubspot", "salesforce") for o in ("companies", "contacts", "deals")
+             for r in getattr(getattr(snap, s), o)}
+    for f in d.findings:
+        for ref in f["records"]:
+            r = by_id[ref["id"]]
+            expected = r.get("name") or f"{r['first_name']} {r['last_name']}"
+            assert ref["label"] == expected
+            assert ref["detail"] == {"companies": r.get("domain"), "contacts": r.get("email"),
+                                     "deals": f"{r.get('stage')}, closes {r.get('close_date')}"}[f["object"]]
