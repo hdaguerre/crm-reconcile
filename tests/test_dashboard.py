@@ -150,3 +150,43 @@ def test_approve_refuses_and_writes_nothing(local, case):
     r = requests.post(server.url + "/approve", json={"id": fid}, headers=headers)
     assert r.status_code == {"merge": 403, "unknown": 404, "bad token": 403, "foreign host": 403}[case]
     assert adapters["hubspot"].applied == adapters["salesforce"].applied == []
+
+
+def _blanking(findings):
+    findings = copy.deepcopy(findings)
+    f = next(f for f in findings["findings"] if f["fix"] and f["fix"]["kind"] == "update")
+    f["fix"]["value"] = None
+    return findings, f
+
+
+def test_a_fix_that_would_blank_a_field_has_no_approve_button(run):
+    findings, s = run
+    findings, f = _blanking(findings)
+    page = render(findings, s, OWNERSHIP, local=True)
+    assert f'data-approve="{f["id"]}"' not in page
+
+
+def test_approve_refuses_a_fix_that_would_blank_a_field(run):
+    findings, _ = run
+    findings, f = _blanking(findings)
+    adapters = {"hubspot": FakeAdapter(), "salesforce": FakeAdapter()}
+    server = serve("<html></html>", findings, lambda: adapters, token="tok-123", port=0)
+    try:
+        r = requests.post(server.url + "/approve", json={"id": f["id"]}, headers={"X-Approve-Token": "tok-123"})
+        assert r.status_code == 403 and adapters[f["fix"]["system"]].applied == []
+    finally:
+        server.close()
+
+
+@pytest.mark.parametrize("length", ["abc", "-1", "20000"])
+def test_approve_answers_a_bad_content_length_at_once(local, length):
+    server, _, adapters = local
+    import http.client
+    conn = http.client.HTTPConnection("127.0.0.1", int(server.url.rsplit(":", 1)[1]), timeout=3)
+    conn.putrequest("POST", "/approve", skip_host=True)
+    conn.putheader("Host", server.url.removeprefix("http://"))
+    conn.putheader("X-Approve-Token", "tok-123")
+    conn.putheader("Content-Length", length)
+    conn.endheaders()
+    assert conn.getresponse().status in (400, 413)
+    assert adapters["hubspot"].applied == adapters["salesforce"].applied == []

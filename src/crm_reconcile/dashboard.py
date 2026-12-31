@@ -52,8 +52,11 @@ def _e(value) -> str:
 
 
 def _actor(f: dict) -> str:
-    """Who acts next: a one-click approval, or a person's own call."""
-    return "approve" if f["fix"] and f["fix"]["kind"] in APPROVABLE else "person"
+    """Who acts next: a one-click approval, or a person's own call. A fix that would blank a field is never one
+    click, as `apply --safe` never writes one."""
+    fix = f["fix"]
+    blanks = fix and fix["kind"] == "update" and fix.get("value") is None
+    return "approve" if fix and fix["kind"] in APPROVABLE and not blanks else "person"
 
 
 def _fix_text(f: dict, ownership: dict) -> str:
@@ -502,7 +505,10 @@ def serve(page: str, findings: dict, adapters: Callable[[], dict], token: str, p
                 return self._send(403, {"error": "refused"})
             if not hmac.compare_digest(self.headers.get("X-Approve-Token", ""), token):
                 return self._send(403, {"error": "bad token"})
-            length = int(self.headers.get("Content-Length") or 0)
+            raw = self.headers.get("Content-Length") or "0"
+            if not raw.isdigit():
+                return self._send(400, {"error": "bad Content-Length"})
+            length = int(raw)
             if length > 10_000:
                 return self._send(413, {"error": "too large"})
             try:
@@ -512,7 +518,7 @@ def serve(page: str, findings: dict, adapters: Callable[[], dict], token: str, p
             f = by_id.get(fid)
             if not f:
                 return self._send(404, {"error": f"no finding {fid!r}"})
-            if not f["fix"] or f["fix"]["kind"] not in APPROVABLE:
+            if _actor(f) != "approve":
                 return self._send(403, {"error": "a person makes this fix in the system itself"})
             try:
                 if not connected:

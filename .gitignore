@@ -10,3 +10,4 @@ exports/
 !examples/exports/
 salesforce/.sf/
 salesforce/.sfdx/
+.wrangler/
