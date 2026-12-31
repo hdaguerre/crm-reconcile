@@ -1,7 +1,8 @@
 import json
 from pathlib import Path
 
-from crm_reconcile.engine import diagnose
+from crm_reconcile.engine import Snapshot, diagnose
+from crm_reconcile.seed import System
 from snapshots import TODAY, generated
 
 OWNERSHIP = json.loads((Path(__file__).parent.parent / "ownership.json").read_text())
@@ -147,3 +148,16 @@ def test_every_record_a_finding_names_carries_a_readable_label():
             assert ref["label"] == expected
             assert ref["detail"] == {"companies": r.get("domain"), "contacts": r.get("email"),
                                      "deals": f"{r.get('stage')}, closes {r.get('close_date')}"}[f["object"]]
+
+
+def test_blank_names_and_dates_dont_break_the_diagnosis_or_pair_strangers():
+    company = {"domain": None, "phone": None, "city": None, "industry": None, "employees": None}
+    contact = {"first_name": None, "last_name": None, "title": None, "phone": None, "company": "1"}
+    side = lambda: System(
+        companies=[{"id": "1", "name": None, **company}, {"id": "2", "name": None, **company}],
+        contacts=[{"id": "3", "email": "a@x.example", **contact}, {"id": "4", "email": "b@x.example", **contact}],
+        deals=[{"id": "5", "name": None, "amount": None, "stage": "proposal", "close_date": None, "company": "1"}])
+    judge = FakeJudge()
+    d = diagnose(Snapshot(hubspot=side(), salesforce=side()), judge, OWNERSHIP, TODAY)
+    assert judge.calls == [] and not _found(d, "duplicate") and not _found(d, "stale")
+    assert {r["label"] for f in d.findings if f["object"] == "contacts" for r in f["records"]} == {"(no name)"}

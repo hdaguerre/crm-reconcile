@@ -44,20 +44,32 @@ def company_name(value: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9 ]", " ", v).split())
 
 
-def _close(a: str, b: str) -> bool:
-    a, b = company_name(a), company_name(b)
-    return a == b or max(SequenceMatcher(None, a, b).ratio(), SequenceMatcher(None, b, a).ratio()) >= 0.85
+def _close_to(name: str) -> Callable[[str], bool]:
+    """A test for names close to this one; both already through `company_name`. The length and letter-count checks
+    are upper bounds on the ratio: they skip hopeless pairs fast and never change an answer."""
+    matcher = SequenceMatcher(None, "", name)  # it caches its second sequence, so one matcher serves every name
+
+    def close(other: str) -> bool:
+        if not name or not other or 2 * min(len(name), len(other)) < 0.85 * (len(name) + len(other)):
+            return False
+        if name == other:
+            return True
+        matcher.set_seq1(other)
+        return matcher.quick_ratio() >= 0.85 and (
+            matcher.ratio() >= 0.85 or SequenceMatcher(None, name, other).ratio() >= 0.85)
+    return close
 
 
 def _ref(system: str, r: dict) -> dict:
     """A record as a finding names it: where it lives, and a label and detail a person can read."""
     if "first_name" in r:
-        label, detail = f"{r['first_name']} {r['last_name']}", r.get("email")
+        label, detail = " ".join(filter(None, (r["first_name"], r["last_name"]))), r.get("email")
     elif "stage" in r:
         label, detail = r.get("name"), f"{r.get('stage')}, closes {r.get('close_date')}"
     else:
         label, detail = r.get("name"), r.get("domain")
-    return {"system": system, "id": r["id"], "seed_key": r.get("seed_key"), "label": label, "detail": detail}
+    return {"system": system, "id": r["id"], "seed_key": r.get("seed_key"), "label": label or "(no name)",
+            "detail": detail}
 
 
 class _Groups:
@@ -110,7 +122,7 @@ class _Run:
             ("companies", [lambda r: domain(r["domain"])]),
             ("contacts", [lambda r: (r["email"] or "").lower(),
                           lambda r: (r["first_name"].lower(), r["last_name"].lower(), r["company"])
-                          if r["company"] else None]),
+                          if r["company"] and r["first_name"] and r["last_name"] else None]),
         ]:
             records = getattr(system, object_)
             groups = _Groups()
@@ -128,13 +140,15 @@ class _Run:
     def fuzzy_duplicates(self, system_name: str) -> None:
         """A company with no domain against every other company in its system: close names go to the judge."""
         companies = sorted(getattr(self.snap, system_name).companies, key=lambda r: r["id"])
+        names = {r["id"]: company_name(r["name"] or "") for r in companies}
         seen = set()
         for a in companies:
             if domain(a["domain"]):
                 continue
+            close = _close_to(names[a["id"]])
             for b in companies:
                 pair_ids = frozenset((a["id"], b["id"]))
-                if b is a or pair_ids in seen or not _close(a["name"], b["name"]):
+                if b is a or pair_ids in seen or not close(names[b["id"]]):
                     continue
                 seen.add(pair_ids)
                 self.out.judge_calls += 1
@@ -193,12 +207,14 @@ class _Run:
         company_pair = {r["id"]: h["id"] for h, r in self.pairs["companies"]}
         self.pairs["deals"] = self._pair_by_key(
             "deals", self.snap.hubspot.deals, self.snap.salesforce.deals,
-            lambda r: (r["company"], company_name(r["name"])) if r["company"] else None,
+            lambda r: (r["company"], company_name(r["name"])) if r["company"] and r["name"] else None,
             lambda r: (company_pair.get(r["company"]), company_name(r["name"])) if r["company"] in company_pair
-            else None)
+            and r["name"] else None)
 
     def one_system_only(self) -> None:
         in_duplicates = {x["id"] for f in self.out.findings if f["type"] == "duplicate" for x in f["records"]}
+        in_duplicates |= {x["id"] for f in self.out.review for x in f["records"] if not x["detail"]}  # may be one: a
+        # company with no domain that waits for a person must not also be listed as one to create
         for object_ in ("companies", "contacts", "deals"):
             paired = {r["id"] for pair in self.pairs[object_] for r in pair}
             for system_name in SYSTEMS:
@@ -243,7 +259,7 @@ class _Run:
 
     def stale_deals(self) -> None:
         today = self.today.isoformat()
-        is_stale = lambda d: d["stage"] in OPEN_STAGES and d["close_date"] < today
+        is_stale = lambda d: d["stage"] in OPEN_STAGES and d["close_date"] and d["close_date"] < today
         for h, r in self.pairs["deals"]:
             stale_in = [n for n, d in (("hubspot", h), ("salesforce", r)) if is_stale(d)]
             if stale_in:

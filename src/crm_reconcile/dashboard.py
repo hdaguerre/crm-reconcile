@@ -1,12 +1,16 @@
-"""The dashboard: one static page built from a diagnosis and its score.
+"""The dashboard: one static page built from a diagnosis and its score, and the report on CSV exports
+(`render_files`, `findings_csv`), which has no score and nothing to approve.
 
 `render` builds the page: the public, read-only snapshot, or (local=True) the local page, where each fix a person
 may approve gets an Approve button that posts to `serve`, a server on 127.0.0.1 that writes the fix through the
 same adapters as `apply` (compare-and-set included). The approve token is never in the page: the operator gets it
 in the URL #fragment printed to the terminal, which the browser keeps to itself.
 """
+import csv
 import hmac
+import io
 import json
+import re
 import threading
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -51,6 +55,9 @@ def _fix_text(f: dict, ownership: dict) -> str:
     kind, where = fix["kind"], SYSTEM_LABEL.get(fix["system"], fix["system"])
     if kind == "update":
         rule = ownership[f["object"]][fix["field"]]
+        if fix["value"] is None:
+            return (f"{other[fix['system']]} owns this field but holds nothing. A person decides whether "
+                    f"{where}'s <b>{_e(fix['expected'])}</b> is right before anything is blanked.")
         return (f"Copy {other[fix['system']]}'s {FIELD_LABEL.get(fix['field'], fix['field']).lower()} "
                 f"<b>{_e(fix['value'])}</b> over {where}'s <s>{_e(fix['expected'])}</s>. "
                 f"{other[fix['system']]} owns this field: {_e(rule['why'])}")
@@ -96,7 +103,10 @@ def _title(f: dict) -> str:
     return title
 
 
-def _row(f: dict, ownership: dict, matches: dict, local: bool) -> str:
+PUBLIC_NOTE = "Approve runs on a local copy with the system keys, not on this public page."
+
+
+def _row(f: dict, ownership: dict, matches: dict, local: bool, note: str = PUBLIC_NOTE) -> str:
     actor = _actor(f)
     judge = ""
     if f.get("fuzzy"):
@@ -107,8 +117,7 @@ def _row(f: dict, ownership: dict, matches: dict, local: bool) -> str:
     if actor == "approve":
         action = (f"<button class=\"approve\" data-approve=\"{_e(f['id'])}\">Approve fix</button>"
                   f"<span class=\"status\" aria-live=\"polite\"></span>" if local
-                  else "<span class=\"muted\">Approve runs on a local copy with the system keys, not on this "
-                       "public page.</span>")
+                  else f"<span class=\"muted\">{note}</span>")
     else:
         action = "<span class=\"muted\">Left to a person: the engine never applies this kind of fix.</span>"
     reason = "" if f.get("fuzzy") or f["type"] == "field_conflict" else f"<p>{_e(f['reason'])}</p>"  # the fix says it
@@ -124,7 +133,7 @@ def _row(f: dict, ownership: dict, matches: dict, local: bool) -> str:
 def _shown(field: str, value) -> str:
     if field == "amount" and isinstance(value, (int, float)):
         return f"${value:,.0f}"
-    return _e(value)
+    return _e(value) if value is not None else "blank"
 
 
 def _example(fs: list, type_: str) -> dict | None:
@@ -155,7 +164,9 @@ def _problem(type_: str, fs: list) -> str:
         title, cost = "Two answers to one question", "The forecast depends on which system you open."
         before = (f"{name}, {FIELD_LABEL.get(field, field).lower()}: {_shown(field, values['hubspot'])} in HubSpot, "
                   f"{_shown(field, values['salesforce'])} in Salesforce.")
-        after = f"{_shown(field, values[owner])} in both. {SYSTEM_LABEL[owner]} owns that field."
+        after = (f"{_shown(field, values[owner])} in both. {SYSTEM_LABEL[owner]} owns that field."
+                 if values[owner] is not None else
+                 f"{SYSTEM_LABEL[owner]} owns that field but it's blank there, so a person decides.")
     elif type_ == "orphan_contact":
         title, cost = "Contact with no company", "Account-based routing and reporting skip this person."
         before = f"{name} has no company in {where}."
@@ -168,6 +179,75 @@ def _problem(type_: str, fs: list) -> str:
     n = sum(x["type"] == type_ for x in fs)
     return f"""<article class="problem" data-problem="{type_}"><h3><span>{n}</span>{title}</h3>
 <p class="cost">{cost}</p><dl><dt>Before</dt><dd>{before}</dd><dt>After</dt><dd>{after}</dd></dl></article>"""
+
+
+def _findings_list(fs: list, rows: str) -> str:
+    count = lambda type_: sum(f["type"] == type_ for f in fs)
+    chips = "".join(f'<button class="chip" data-filter-type="{t}">{TYPE_LABEL[t]} <i>{count(t)}</i></button>'
+                    for t in (*ISSUE_TYPES, "unlinked") if t != "unlinked" or count(t))
+    return f"""<div class="filters" role="toolbar" aria-label="Filter findings">
+<button class="chip on" data-filter-type="issues">Problems <i>{len(fs) - count("unlinked")}</i></button>{chips}
+<input id="q" type="search" placeholder="Search a name" aria-label="Search a name">
+</div>
+<p class="count" aria-live="polite"><span id="shown"></span> shown</p>
+<div id="list">{rows}</div>"""
+
+
+def render_files(findings: dict, ownership: dict, notes: list[str]) -> str:
+    """The report on CSV exports: what was found, what a person must settle, and what wasn't compared."""
+    fs, review = findings["findings"], findings["review"]
+    issues = [f for f in fs if f["type"] in ISSUE_TYPES]
+    note = "To make in the system itself: this report was built from files and writes to nothing."
+    rows = "".join(_row(f, ownership, {}, False, note) for f in fs)
+    unsure = "".join(
+        f"<tr><td>{SYSTEM_LABEL[x['system']]}</td>"
+        + "".join(f"<td><b>{_e(r['label'])}</b><br><span class=\"muted\">{_e(r['detail'] or 'no website')} · "
+                  f"{_e(r['id'])}</span></td>" for r in x["records"]) + f"<td>{_e(x['judge']['reason'])}</td></tr>"
+        for x in review)
+    unsure = f"""<section><h2>Same company? {len(review)} pairs for a person</h2>
+<div class="scroll"><table class="own-t"><thead><tr><th>System</th><th>Record</th><th>Record</th><th>Why it's here</th></tr></thead>
+<tbody>{unsure}</tbody></table></div></section>""" if review else ""
+    size = "; ".join(f"{SYSTEM_LABEL[s]}: " + ", ".join(f"{n:,} {o}" for o, n in r.items())
+                     for s, r in findings["records"].items())
+    return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HubSpot ↔ Salesforce: file diagnostic</title>
+<style>{CSS}</style></head><body><main>
+<header><p class="eyebrow">HubSpot ↔ Salesforce · from CSV exports · {_e(findings['today'])}</p>
+<h1>{len(issues)} problems found{f", {len(review)} pairs to check" if review else ""}.</h1>
+<p class="lede">{size}. Nothing was written to either system. The same list is in <code>findings.csv</code>.</p></header>
+<section><h2>What's wrong</h2><div class="problems">{"".join(_problem(t, fs) for t in ISSUE_TYPES)}</div></section>
+{unsure}
+<section class="limits"><h2>What this didn't check</h2><ul>{"".join(f"<li>{_e(n)}</li>" for n in notes)}</ul></section>
+<details id="findings"><summary>Show all {len(fs)} findings</summary>{_findings_list(fs, rows)}</details>
+</main><script>{JS}</script></body></html>
+"""
+
+
+def findings_csv(findings: dict) -> str:
+    """One row per finding, for a spreadsheet. A cell that would run as a formula is quoted so it stays text."""
+    def cell(value) -> str:
+        text = "" if value is None else str(value)
+        return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") and not re.fullmatch(r"[+-]?[\d\s().-]+", text) else text
+
+    buffer = io.StringIO(newline="")
+    out = csv.writer(buffer)
+    out.writerow(["Id", "Problem", "Object", "System", "Record 1", "Record 1 id", "Record 2", "Record 2 id", "Field",
+                  "HubSpot value", "Salesforce value", "Owner", "Why"])
+    unsure = [{"id": f"R{i:03d}", "type": "review", "reason": x["judge"]["reason"], **x}
+              for i, x in enumerate(findings["review"], start=1)]
+    for f in findings["findings"] + unsure:
+        records = [x for r in f["records"] for x in (r["label"], r["id"])]
+        first_two = (records + [""] * 4)[:4]
+        if len(records) > 4:  # a duplicate group of three or more: keep every id
+            first_two[2:] = [" | ".join(map(str, records[2::2])), " | ".join(map(str, records[3::2]))]
+        values = f.get("values") or {}
+        owner = {"hubspot": "Salesforce", "salesforce": "HubSpot"}[f["fix"]["system"]] if values else ""
+        out.writerow([cell(v) for v in (f["id"], TYPE_LABEL.get(f["type"], "Unsure: same company?"),
+                                        OBJECT_LABEL[f["object"]], SYSTEM_LABEL[f["system"]], *first_two,
+                                        FIELD_LABEL.get(f.get("field"), ""), values.get("hubspot"),
+                                        values.get("salesforce"), owner, f["reason"])])
+    return buffer.getvalue()
 
 
 def render(findings: dict, s: dict, ownership: dict, local: bool = False) -> str:
@@ -185,8 +265,6 @@ def render(findings: dict, s: dict, ownership: dict, local: bool = False) -> str
         f"</td><td>{_e(r['why'])}</td><td>{SYNC_RULE[r['owner']]}</td></tr>" for o, fld, r in fields)
     checks = "".join(f"<div class=\"check\"><b>{label}</b><button class=\"copy\">Copy</button>"
                      f"<pre>{_e(soql)}</pre></div>" for label, soql in ORG_CHECKS)
-    chips = "".join(f'<button class="chip" data-filter-type="{t}">{TYPE_LABEL[t]} <i>{sum(f["type"] == t for f in fs)}</i>'
-                    f"</button>" for t in ISSUE_TYPES)
     mode = ("<p class=\"mode local\">Local mode: Approve writes to the live systems through the same checks as "
             "<code>apply</code>.</p>" if local else "")
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
@@ -243,13 +321,7 @@ correctly. It doesn't predict the hit rate on a real org.</p></section>
 <details id="findings"{" open" if local else ""}><summary>Show all {len(fs)} findings</summary>
 <p class="hint">{len(issues)} problems, plus {s['links_proposed']} records that exist in both systems but aren't
 paired by id yet. {rec['companies']} companies, {rec['contacts']} contacts and {rec['deals']} deals per system.</p>
-<div class="filters" role="toolbar" aria-label="Filter findings">
-<button class="chip on" data-filter-type="issues">Problems <i>{len(issues)}</i></button>{chips}
-<button class="chip" data-filter-type="unlinked">Not linked yet <i>{s['links_proposed']}</i></button>
-<input id="q" type="search" placeholder="Search a name" aria-label="Search a name">
-</div>
-<p class="count" aria-live="polite"><span id="shown"></span> shown</p>
-<div id="list">{rows}</div></details>
+{_findings_list(fs, rows)}</details>
 
 <footer>No real company or person appears here. Run of {_e(findings['generated_at'][:10])}, judge model
 <code>{_e(j['model'])}</code>.</footer>

@@ -1,0 +1,64 @@
+{
+  "_about": "How `diagnose-files` reads CSV exports. `columns` lists the headers accepted for each field (case, spaces and punctuation don't matter); add yours if an export names them differently. `stages` puts every deal stage, by its label, into one of six buckets so the two systems can be compared.",
+  "files": {
+    "hubspot": {
+      "companies": {
+        "file": "companies.csv",
+        "columns": {
+          "id": ["Record ID", "Company ID"], "name": ["Company name", "Name"],
+          "domain": ["Company Domain Name", "Website URL", "Domain"], "phone": ["Phone Number", "Phone"],
+          "city": ["City"], "industry": ["Industry"], "employees": ["Number of Employees"]
+        }
+      },
+      "contacts": {
+        "file": "contacts.csv",
+        "columns": {
+          "id": ["Record ID", "Contact ID"], "first_name": ["First Name"], "last_name": ["Last Name"],
+          "email": ["Email"], "phone": ["Phone Number", "Phone"], "title": ["Job Title"],
+          "company": ["Associated Company IDs", "Associated Company ID", "Associated Company IDs (Primary)"]
+        }
+      },
+      "deals": {
+        "file": "deals.csv",
+        "columns": {
+          "id": ["Record ID", "Deal ID"], "name": ["Deal Name"], "stage": ["Deal Stage"], "close_date": ["Close Date"],
+          "amount": ["Amount"],
+          "company": ["Associated Company IDs", "Associated Company ID", "Associated Company IDs (Primary)"]
+        }
+      }
+    },
+    "salesforce": {
+      "companies": {
+        "file": "accounts.csv",
+        "columns": {
+          "id": ["Id", "Account ID"], "name": ["Name", "Account Name"], "domain": ["Website"],
+          "phone": ["Phone"], "city": ["BillingCity"], "industry": ["Industry"],
+          "employees": ["NumberOfEmployees", "Employees"], "hubspot_id": ["HubSpot_Id__c", "HubSpot Id"]
+        }
+      },
+      "contacts": {
+        "file": "contacts.csv",
+        "columns": {
+          "id": ["Id", "Contact ID"], "first_name": ["FirstName"], "last_name": ["LastName"], "email": ["Email"],
+          "phone": ["Phone"], "title": ["Title"], "company": ["AccountId"],
+          "hubspot_id": ["HubSpot_Id__c", "HubSpot Id"]
+        }
+      },
+      "deals": {
+        "file": "opportunities.csv",
+        "columns": {
+          "id": ["Id", "Opportunity ID"], "name": ["Name", "Opportunity Name"], "stage": ["StageName", "Stage"],
+          "close_date": ["CloseDate"], "amount": ["Amount"], "company": ["AccountId"]
+        }
+      }
+    }
+  },
+  "stages": {
+    "prospecting": ["Prospecting", "Appointment Scheduled"],
+    "qualification": ["Qualification", "Needs Analysis", "Qualified To Buy"],
+    "proposal": ["Value Proposition", "Id. Decision Makers", "Perception Analysis", "Proposal/Price Quote", "Presentation Scheduled"],
+    "negotiation": ["Negotiation/Review", "Decision Maker Bought-In", "Contract Sent"],
+    "closed_won": ["Closed Won"],
+    "closed_lost": ["Closed Lost"]
+  }
+}

@@ -1,4 +1,5 @@
 """Command line: `seed` loads the test data, `prove-rules` tests the Salesforce rules, `diagnose` writes the findings,
+`diagnose-files` reports on CSV exports without touching either system,
 `apply` writes the fixes a person approved, `score` measures the findings against the answer key, `dashboard` builds the page (and serves it locally)."""
 import argparse
 import json
@@ -13,6 +14,7 @@ from .http import Http
 from .hubspot import API as HUBSPOT_API, HubSpot
 from . import rule_proof
 from .engine import Snapshot, diagnose as run_diagnosis
+from .files import ExportError, read_exports
 from .judge import MODEL, Judge
 from . import dashboard as board, score as scoring
 from .salesforce import Salesforce
@@ -100,6 +102,40 @@ def diagnose(args) -> None:
           f"${judge.stats['cost']:.4f}")
 
 
+def _ask_a_person(a: dict, b: dict) -> dict:
+    return {"same": False, "confidence": 0.0, "reason": "Close names, and at least one has no website."}
+
+
+def diagnose_files(args) -> None:
+    today = date.fromisoformat(args.today) if args.today else date.today()
+    config, mapping, ownership = (json.loads((ROOT / f).read_text())
+                                  for f in ("exports.json", "mapping.json", "ownership.json"))
+    try:
+        ex = read_exports(args.folder, config, mapping, ownership, dates=args.dates)
+    except ExportError as e:
+        raise SystemExit(str(e))
+    judge = _ask_a_person
+    if args.judge:
+        judge = Judge.connect(_env("OPENROUTER_API_KEY"), os.environ.get("JUDGE_MODEL") or MODEL,
+                              ROOT / "out" / "judge_cache.json")
+    result = run_diagnosis(ex.snapshot, judge, ex.ownership, today)
+    notes = [*ex.notes, "Leads, and the connector's own sync settings and errors.",
+             "A company with no website can't be matched to the other system, so it may be listed as missing there."]
+    if not ex.linked:  # without that column every pair would read as unlinked
+        result.findings = [f for f in result.findings if f["type"] != "unlinked"]
+        notes.append("Whether paired records are linked by id: the Salesforce exports have no HubSpot id column.")
+    findings = {"today": today.isoformat(), "findings": result.findings, "review": result.review,
+                "records": {s: {o: len(getattr(getattr(ex.snapshot, s), o)) for o in
+                                ("companies", "contacts", "deals")} for s in ("hubspot", "salesforce")}}
+    args.out.mkdir(parents=True, exist_ok=True)  # never out/findings.json: `apply` writes from that file
+    (args.out / "report.html").write_text(board.render_files(findings, ex.ownership, notes), encoding="utf-8")
+    (args.out / "findings.csv").write_text(board.findings_csv(findings), encoding="utf-8-sig", newline="")
+    print(f"{len(result.findings)} findings, {len(result.review)} pairs for a person -> "
+          f"{args.out / 'report.html'} and findings.csv")
+    if args.judge:
+        print(f"judge: {result.judge_calls} pairs, ${judge.stats['cost']:.4f}")
+
+
 def apply(args) -> None:
     if not FINDINGS.exists():
         raise SystemExit("no out/findings.json: run `diagnose` first")
@@ -182,6 +218,14 @@ def main() -> None:
     p.add_argument("--batch", help="the tagged batch to read (default: the one in data/answer_key.json)")
     p.add_argument("--today", help="YYYY-MM-DD for the stale-deal check (default: today)")
     p.set_defaults(func=diagnose)
+    p = sub.add_parser("diagnose-files", help="read CSV exports instead of the live systems: no keys, writes to neither")
+    p.add_argument("folder", type=Path, help="holds hubspot/ and salesforce/ (file and column names: exports.json)")
+    p.add_argument("--today", help="YYYY-MM-DD for the stale-deal check (default: today)")
+    p.add_argument("--dates", choices=("mdy", "dmy"), help="how to read dates like 3/4/2027")
+    p.add_argument("--judge", action="store_true", help="send unsure company pairs to Claude through OpenRouter "
+                                                        "(default: nothing leaves this machine, a person checks them)")
+    p.add_argument("--out", type=Path, default=ROOT / "out" / "files", help="folder for the report")
+    p.set_defaults(func=diagnose_files)
     p = sub.add_parser("apply", help="write approved fixes: `apply F03 F07`, or `apply --safe` for field fixes + links")
     p.add_argument("ids", nargs="*")
     p.add_argument("--safe", action="store_true", help="every field fix and link in out/findings.json")
