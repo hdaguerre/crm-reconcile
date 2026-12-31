@@ -2,7 +2,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>HubSpot ↔ Salesforce: a diagnostic method</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
 <style>
 :root{color-scheme:light;--bg:#f7f7f5;--surface:#fff;--line:#e3e3df;--text:#191919;--muted:#666;
 --accent:#257de0;--accent-soft:#e6f0fc;--good:#006c10;--good-soft:#e3f4e6;--warn-soft:#fbf1dc;--warn:#7a5200}
@@ -99,128 +99,144 @@ place-items:center;font-weight:700;font-size:14px}
 h1{font-size:25px}.row>summary{grid-template-columns:44px 1fr}.row>summary .where,.row>summary .act{display:none}
 .recs{display:block;overflow-x:auto}.take>summary span{display:block;margin:0}}
 
-body.sheet{color-scheme:dark;--bg:#0F2E4F;--surface:#16395F;--line:rgba(233,239,245,.22);--text:#E9EFF5;
---muted:#9FBEDC;--accent:#F2C14E;--accent-soft:rgba(233,239,245,.08);--good:#7FD1A8;--good-soft:rgba(127,209,168,.14);
---warn:#FF7566;--warn-soft:rgba(255,91,74,.14);--chalk:#E9EFF5;--faint:#B9CFE4;--red:#FF6B5B;--hi:#F2C14E;
---mono:"JetBrains Mono",ui-monospace,Menlo,monospace;--sans:"Inter Tight",-apple-system,"Segoe UI",Roboto,sans-serif;
-background-color:var(--bg);font:16px/1.5 var(--sans);color:var(--chalk);
-background-image:linear-gradient(rgba(233,239,245,.06) 1px,transparent 1px),
-linear-gradient(90deg,rgba(233,239,245,.06) 1px,transparent 1px),linear-gradient(rgba(233,239,245,.025) 1px,transparent 1px),
-linear-gradient(90deg,rgba(233,239,245,.025) 1px,transparent 1px);background-size:96px 96px,96px 96px,24px 24px,24px 24px}
-.sheet main{max-width:1360px;margin:24px auto;padding:44px 48px 32px;border:1.5px solid var(--chalk);
-outline:1px solid rgba(233,239,245,.35);outline-offset:6px}
-.sheet a{color:var(--chalk);text-decoration-color:rgba(233,239,245,.45);text-underline-offset:3px}
-.sheet a:hover{text-decoration-color:var(--hi)}
-.sheet code,.sheet pre{font-family:var(--mono);font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0}
-.sheet code{background:rgba(7,22,40,.5);color:var(--chalk);font-size:.85em}
-.kicker{font:12px/1.4 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin:0 0 10px}
-.kicker.accent{color:var(--hi)}.small{font-size:14px;color:var(--faint);margin:12px 0 0}
-.top{display:flex;justify-content:space-between;align-items:flex-end;gap:48px}
-.top h1{font:800 56px/1.04 var(--sans);letter-spacing:-.025em;margin:0 0 14px;max-width:760px}
-.top .lede{font-size:18px;color:var(--faint);max-width:680px;margin:0}.top .lede b{color:var(--chalk)}
-.top .lede b.red,.red{color:var(--red)}
-.block{display:grid;grid-template-columns:1fr 1fr;width:440px;flex-shrink:0;border:1.5px solid var(--chalk)}
-.cell{padding:9px 12px;border-bottom:1px solid rgba(233,239,245,.45);display:flex;flex-direction:column;gap:3px}
-.cell:nth-child(odd):not(.wide){border-right:1px solid rgba(233,239,245,.45)}.cell.wide{grid-column:1/-1}
-.cell:nth-last-child(-n+2){border-bottom:0}
-.cell span{font:10px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
-.cell b{font:600 14px var(--mono)}
-.checklist,.method,.notes{margin-top:44px}
-.checklist{border-top:1.5px solid var(--chalk);padding-top:28px}
-.sec-head{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;margin-bottom:18px}
-.sec-head h2{font:800 34px/1.1 var(--sans);letter-spacing:-.02em;margin:0}
-.sec-head .where{font:13px/1.6 var(--mono);color:var(--faint);text-align:right;margin:0}
-.cols,.check{display:grid;grid-template-columns:22px 320px minmax(0,1fr) 250px 70px;gap:24px;align-items:start}
-.cols{padding:8px 0;border-bottom:1px solid rgba(233,239,245,.45);font:10px var(--mono);letter-spacing:.14em;
-text-transform:uppercase;color:var(--muted)}.cols span:last-child{text-align:right}
-.check{padding:16px 0;border-bottom:1px dashed rgba(233,239,245,.22)}
-.check .box{width:18px;height:18px;border:1.5px solid var(--chalk);margin-top:3px;cursor:pointer}
-.check.done .box{background:var(--hi);border-color:var(--hi)}.check.done .what b{text-decoration:line-through}
-.what{display:flex;flex-direction:column;gap:4px}.what b{font-size:16px}.what span{font-size:14px;color:var(--faint)}
-.soql{display:flex;gap:10px;align-items:flex-start;background:rgba(7,22,40,.5);padding:10px 12px}
-.soql pre{flex:1;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12.5px;line-height:1.5;background:none}
-.sheet .copy{background:none;border:1px solid rgba(242,193,78,.6);color:var(--hi);font:600 11px var(--mono);
-letter-spacing:.1em;text-transform:uppercase;padding:3px 8px;border-radius:0;flex-shrink:0}
-.hs{margin:0;font-size:14px;color:var(--faint)}.hs .lbl{display:none}
-.check .n{margin:0;text-align:right;font:800 24px/1 var(--sans)}
-.method{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
-.sheet .mstep{position:relative;display:flex;flex-direction:column;gap:10px;min-height:250px;padding:20px 20px 18px;
-background:rgba(15,46,79,.6);border:1px solid rgba(233,239,245,.45);border-radius:0;transition:border-color .15s,background .15s}
-.sheet .mstep:hover,.sheet .mstep.on{border-color:var(--hi);background:var(--surface)}
-.mstep .open{position:absolute;inset:0;background:none;border:0;cursor:pointer;z-index:1}
-.mstep .open:focus-visible{outline:2px solid var(--hi);outline-offset:3px}
-.mstep .tag{display:flex;align-items:center;gap:10px;margin:0;font:12px var(--mono);letter-spacing:.16em;
-text-transform:uppercase;color:var(--muted)}
-.sheet .mstep .n{width:28px;height:28px;border-radius:50%;border:1.5px solid var(--chalk);background:none;
-display:grid;place-items:center;font:700 13px var(--mono);color:var(--chalk);letter-spacing:0}
-.sheet .mstep h3{font:700 21px/1.25 var(--sans);letter-spacing:-.01em;margin:0}
-.sheet .mstep .short{font-size:15px;line-height:1.45;color:var(--faint);margin:0;flex:1}
-.metric{margin:0;border-top:1px dashed rgba(233,239,245,.3);padding-top:12px;font:13px var(--mono);color:var(--muted)}
-.metric b{font:800 34px/1 var(--sans);letter-spacing:-.02em;color:var(--chalk);margin-right:8px}
-#step-7 .metric b{color:var(--hi)}
-.redline,.blueline{margin:0;font:13px/1.4 var(--mono);display:flex;gap:8px;align-items:baseline}
-.redline{color:var(--red)}.blueline{color:var(--muted)}
+body.sheet{color-scheme:light;--bg:#F7F9FB;--surface:#fff;--line:#D5DEE8;--text:#15212F;--muted:#4B5A6B;
+--accent:#1E4E8C;--accent-soft:#E8EFF8;--good:#1F7A4D;--good-soft:#E3F3EA;--warn:#A8332A;--warn-soft:#FBEAE8;
+--ink:#15212F;--soft:#4B5A6B;--faint:#6B7A8C;--rule:#E3E9F0;--blue:#1E4E8C;--red:#C2362B;
+--shadow:0 1px 2px rgba(21,33,47,.04),0 2px 8px rgba(21,33,47,.04);
+--lift:0 4px 10px rgba(21,33,47,.06),0 14px 32px rgba(30,78,140,.14);
+--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;--sans:"IBM Plex Sans",-apple-system,"Segoe UI",Roboto,sans-serif;
+background:var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cpath d='M24 0V96M48 0V96M72 0V96M0 24H96M0 48H96M0 72H96' stroke='%231E4E8C' stroke-opacity='0.05'/%3E%3Cpath d='M0 0.5H96M0.5 0V96' stroke='%231E4E8C' stroke-opacity='0.11'/%3E%3C/svg%3E");
+font:17px/1.65 var(--sans);color:var(--ink);scroll-padding-top:88px}
+.sheet main{max-width:1328px;padding:56px 56px 64px}
+.sheet section{margin-top:56px}
+.sheet a{color:var(--blue);text-underline-offset:3px;text-decoration-color:rgba(30,78,140,.35)}
+.sheet a:hover{text-decoration-color:var(--blue)}
+.sheet code,.sheet pre{font-family:var(--mono);font-variant-ligatures:none}
+.sheet code{background:var(--accent-soft);color:var(--ink);font-size:.82em;padding:1px 5px;border-radius:4px}
+.small{font-size:15px;color:var(--soft);margin:0}
+.bar{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:24px;height:64px;
+padding:0 56px;background:rgba(255,255,255,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.bar a{text-decoration:none}.brand{display:flex;align-items:center;gap:12px}
+.brand i{width:10px;height:10px;background:var(--blue)}.brand b{font:600 14px var(--mono);letter-spacing:.06em;color:var(--ink)}
+.brand span{font-size:15px;color:var(--soft)}
+.bar .links{display:flex;gap:28px}.bar .links a{font-size:15px;color:var(--soft)}.bar .links a:hover{color:var(--blue)}
+.bar .meta{display:flex;gap:18px;font:13px var(--mono)}.bar .meta a{color:var(--soft)}
+.bar .meta b{color:var(--ink);font-weight:600}.bar .meta .code{color:var(--blue);font-weight:600}
+.hero{display:flex;justify-content:space-between;align-items:flex-end;gap:48px}
+.hero h1{font:700 46px/1.22 var(--sans);letter-spacing:0;margin:0 0 16px;max-width:820px}
+.hero .lede{font-size:19px;line-height:1.65;color:var(--soft);margin:0;max-width:820px}
+.legend{flex-shrink:0;display:flex;flex-direction:column;gap:10px;padding-bottom:6px}
+.legend p{margin:0;display:flex;align-items:center;gap:10px;font-size:16px}
+.ring{width:18px;height:18px;border-radius:50%;border:1.5px solid var(--blue)}.dash{width:18px;height:2px;background:var(--red)}
+.sec-head{display:flex;justify-content:space-between;align-items:baseline;gap:24px;margin-bottom:20px}
+.sec-head h2{font:600 28px/1.3 var(--sans);margin:0}.sec-head p{margin:0;font-size:15px;color:var(--soft)}
+.method{display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
+.sheet .mstep{position:relative;display:flex;flex-direction:column;gap:12px;min-height:270px;padding:24px;
+background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);
+transition:border-color .15s,box-shadow .15s,transform .15s}
+.sheet .mstep:hover,.sheet .mstep.on{border-color:var(--blue);box-shadow:var(--lift)}
+.mstep .open{position:absolute;inset:0;background:none;border:0;cursor:pointer;z-index:1;border-radius:12px}
+.mstep .open:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+.mstep .tag{display:flex;align-items:center;gap:10px;margin:0;font:12px var(--mono);letter-spacing:.1em;
+text-transform:uppercase;color:var(--soft)}
+.sheet .mstep .n{width:30px;height:30px;border-radius:50%;border:1.5px solid var(--blue);background:none;
+display:grid;place-items:center;font:600 14px var(--mono);color:var(--blue);letter-spacing:0}
+.sheet .mstep h3{font:600 20px/1.4 var(--sans);margin:0}
+.sheet .mstep .short{font-size:16px;line-height:1.6;color:var(--soft);margin:0;flex:1}
+.metric{margin:0;border-top:1px dashed var(--line);padding-top:14px;font:13px var(--mono);color:var(--soft)}
+.metric b{font:700 32px/1 var(--sans);color:var(--ink);margin-right:8px}#step-7 .metric b{color:var(--blue)}
+.redline,.blueline{margin:0;font:13px/1.45 var(--mono);display:flex;gap:8px;align-items:baseline}
+.redline{color:var(--red)}.blueline{color:var(--soft)}
 .redline::before,.blueline::before{content:"";width:14px;height:2px;background:currentColor;flex-shrink:0;transform:translateY(-4px)}
-.legend{border:1px dashed rgba(233,239,245,.35);padding:20px;display:flex;flex-direction:column;gap:12px}
-.legend p{margin:0;display:flex;gap:10px;align-items:center}.legend .small{margin-top:auto}
-.ring{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--chalk)}.dash{width:20px;height:2px;background:var(--red)}
-.notes{display:grid;grid-template-columns:repeat(4,1fr);gap:32px;border-top:1.5px solid var(--chalk);padding-top:24px}
-.notes p{margin:0;font-size:15px;line-height:1.5}.notes .kicker{margin-bottom:8px}
-.cmd{margin:10px 0 0;padding:8px 10px;border:1px dashed rgba(233,239,245,.45);font-size:12.5px;white-space:pre-wrap}
-.sheet #findings{margin-top:32px;background:none;border:1.5px solid rgba(233,239,245,.45);border-radius:0}
-.sheet #findings>summary{font:600 13px var(--mono);letter-spacing:.1em;text-transform:uppercase}
-.sheet .row{border-radius:0}.sheet .chip{border-radius:0;font-family:var(--mono);font-size:12px}
-.sheet .chip.on,.sheet .approve{color:#0F2E4F}.sheet .approve{border-radius:0}
-.sheet .badge{background:none}.sheet input[type=search]{border-radius:0}
-.sheet footer{display:flex;justify-content:space-between;gap:16px;font:12px var(--mono);letter-spacing:.06em;color:var(--muted)}
-#drawer{position:fixed;inset:0 0 0 auto;margin:0;height:100%;max-height:none;width:min(760px,100%);
-background:var(--surface);color:var(--chalk);border:0;border-left:1.5px solid var(--hi);padding:0;overflow-y:auto;
-box-shadow:-24px 0 48px rgba(5,18,34,.55)}
+.blueline::before{background:#8A9AAD}
+.fcard{display:flex;flex-direction:column;gap:12px;min-height:270px;padding:24px;border:0;border-radius:12px;text-align:left;
+background:var(--blue);color:#fff;box-shadow:var(--shadow);cursor:pointer;font:inherit;transition:box-shadow .15s}
+.fcard:hover{box-shadow:var(--lift)}.fcard:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+.fcard .k{font:12px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:#C9D9EE}
+.fcard .big{font:700 56px/1 var(--sans)}.fcard .txt{font-size:16px;line-height:1.6;color:#E4ECF7;flex:1}
+.fcard .cta{font-weight:600}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);overflow:hidden}
+.panel summary{list-style:none;cursor:pointer;display:flex;gap:16px;align-items:center}
+.panel summary::-webkit-details-marker{display:none}
+.panel summary:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.pm{width:18px;flex-shrink:0;text-align:center;font:500 22px/1 var(--mono);color:var(--blue)}
+.pm::before{content:"+"}details[open]>summary .pm::before{content:"−"}
+.checklist>details>summary{padding:22px 24px;border-bottom:1px solid var(--line)}
+.checklist>details:not([open])>summary{border-bottom:0}
+.sum{display:flex;flex-direction:column;gap:4px}.sum b{font:600 24px/1.35 var(--sans)}.sum>span{font-size:16px;color:var(--soft)}
+.cols,.check{display:grid;grid-template-columns:20px 320px minmax(0,1fr) 250px 64px;gap:24px;align-items:start}
+.cols{padding:10px 24px;border-bottom:1px solid var(--rule);font:11px var(--mono);letter-spacing:.1em;text-transform:uppercase;
+color:var(--faint)}.cols span:last-child{text-align:right}
+.sheet .check{padding:18px 24px;margin:0;border-bottom:1px solid var(--rule);font-size:inherit}
+.check .box{width:18px;height:18px;border:1.5px solid #8A9AAD;border-radius:4px;margin-top:4px;cursor:pointer}
+.check.done .box{background:var(--blue);border-color:var(--blue)}.check.done .what b{text-decoration:line-through}
+.what{display:flex;flex-direction:column;gap:4px}.what b{font-size:17px;font-weight:600}
+.what span{font-size:15px;line-height:1.6;color:var(--soft)}
+.soql{display:flex;gap:12px;align-items:flex-start;background:#F1F4F8;padding:12px 14px;border-radius:8px}
+.sheet .soql pre{flex:1;margin:0;padding:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.6;
+background:none;border-radius:0}
+.sheet .copy{background:none;border:0;color:var(--blue);font:600 12px var(--mono);letter-spacing:.06em;
+text-transform:uppercase;padding:0;flex-shrink:0}
+.hs{margin:0;font-size:15px;line-height:1.6;color:var(--soft)}.hs .lbl{display:none}
+.check .n{margin:0;text-align:right;font:700 22px/1.2 var(--sans)}
+.checklist .small{padding:16px 24px}
+.notes{padding:0 20px}
+.note{border-bottom:1px solid var(--rule)}.note:last-child{border-bottom:0}
+.note>summary{padding:18px 4px}.note>summary b{font-size:18px;font-weight:600;width:340px;flex-shrink:0}
+.note>summary span:last-child{font-size:16px;color:var(--soft)}
+.note-body{padding:0 4px 20px 38px;max-width:900px}.note-body p{margin:0 0 12px}.note-body p:last-child{margin:0}
+.cmd{margin:0 0 12px;padding:10px 14px;background:#F1F4F8;border-radius:8px;font-size:14px;white-space:pre-wrap}
+.sheet #findings{margin-top:56px;background:var(--surface);border:1px solid var(--line);border-radius:14px;
+box-shadow:var(--shadow);padding:0 24px}
+.sheet #findings>summary{padding:18px 0;font-size:18px}
+.sheet .row{border-radius:8px}.sheet .chip{font-family:var(--sans)}
+.sheet footer{display:flex;justify-content:space-between;gap:16px;margin-top:40px;font-size:14px;color:var(--soft)}
+#drawer{position:fixed;inset:0 0 0 auto;margin:0;height:100%;max-height:none;width:min(760px,100%);padding:0;
+background:var(--surface);color:var(--ink);border:0;border-radius:16px 0 0 16px;overflow-y:auto;
+box-shadow:-24px 0 64px rgba(21,33,47,.18)}
 .drawer-body{padding:40px 44px;min-height:100%}
-#drawer::backdrop{background:rgba(7,22,40,.35)}
-#drawer .close{position:absolute;top:36px;right:40px;background:none;border:0;color:var(--muted);font:13px var(--mono)}
-#drawer .kicker{color:var(--hi)}#drawer h2{font:800 34px/1.1 var(--sans);letter-spacing:-.02em;margin:0 0 24px;padding-right:70px}
-#drawer dl{display:grid;grid-template-columns:96px 1fr;gap:14px 16px;margin:0 0 28px}
-#drawer dt{font:11px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--muted);padding-top:4px}
-#drawer dd{margin:0;font-size:16px;line-height:1.55}
-#drawer .own-t{background:none;border:1px solid rgba(233,239,245,.45);border-radius:0;font-size:13px}
-#drawer .own-t th{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase}
-#drawer .links{font:13px var(--mono);margin:0 0 8px}#drawer .tests{margin:0 0 24px;padding:0;list-style:none}
-#drawer .tests li{font:12.5px var(--mono);overflow-wrap:anywhere;margin-bottom:4px}
-#drawer .tests li::before{content:"✓  ";color:var(--good)}#drawer .tests a{color:var(--faint)}
-#drawer .small{margin-bottom:28px}
-.gos{display:flex;flex-wrap:wrap;gap:10px}.go{background:var(--hi);color:#0F2E4F;border:0;font:600 13px var(--mono);padding:10px 14px}
-@media (max-width:1180px){.method{grid-template-columns:repeat(2,1fr)}.notes{grid-template-columns:1fr 1fr}
-.top{flex-direction:column;align-items:stretch}.block{width:100%}
-.cols{display:none}.check{grid-template-columns:22px minmax(0,1fr) 60px;gap:8px 16px}
-.check .soql,.check .hs{grid-column:2/3}.check .n{grid-column:3;grid-row:1}.hs .lbl{display:inline;font:10px var(--mono);
-letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-right:8px}}
-@media (max-width:720px){.sheet main{margin:0;padding:24px 18px;outline:0;border:0}.top h1{font-size:38px}
-.sec-head{flex-direction:column;align-items:flex-start}.sec-head .where{text-align:left}.sec-head h2{font-size:28px}
-.method,.notes{grid-template-columns:1fr}.sheet .mstep{min-height:0}.drawer-body{padding:28px 22px}#drawer dl{grid-template-columns:1fr}
-.sheet footer{flex-direction:column}}
-@media (prefers-reduced-motion:reduce){.sheet .mstep{transition:none}}
-</style></head><body class="sheet"><main>
-<header class="top"><div class="title">
-<p class="kicker">Method sheet · HubSpot ↔ Salesforce hygiene</p>
-<h1>Where two CRMs disagree, and who fixes what.</h1>
-<p class="lede">A checklist to run on your own org, then the seven checks my tool runs, in order.
-<b>Blue</b> runs on its own. <b class="red">Redline</b> waits for a person.</p></div>
-<div class="block" aria-label="Title block"><div class="cell"><span>Dwg no.</span><b>CRM-RECONCILE</b></div><div class="cell"><span>Run</span><b>2026-12-30</b></div>
-<div class="cell wide"><span>Scale · per system</span><b>209 companies · 605 contacts · 150 deals</b></div>
-<div class="cell"><span>Data</span><b>Synthetic</b></div><div class="cell"><span>Score</span><b><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/docs/proof/score.md">40 of 40 found</a></b></div></div>
-</header>
+#drawer::backdrop{background:rgba(21,33,47,.28)}
+#drawer .close{position:absolute;top:28px;right:28px;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);
+background:var(--surface);color:var(--soft);font:400 26px/1 var(--sans);display:grid;place-items:center;padding:0 0 3px}
+#drawer .close:hover{color:var(--ink);border-color:var(--soft)}
+#drawer .close:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+#drawer .kicker{font:12px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--blue);margin:0 0 10px}
+#drawer h2{font:700 32px/1.25 var(--sans);margin:0 0 24px;padding-right:56px}
+#drawer dl{display:grid;grid-template-columns:110px 1fr;gap:16px 18px;margin:0 0 32px}
+#drawer dt{font:12px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--faint);padding-top:4px}
+#drawer dd{margin:0;font-size:17px;line-height:1.65}
+#drawer .own-t{border-radius:10px;font-size:14px}#drawer .own-t th{font:11px var(--mono);letter-spacing:.08em;text-transform:uppercase}
+#drawer .small{margin:12px 0 32px}
+#drawer .links{font:14px var(--mono);margin:0 0 8px}#drawer .tests{margin:0 0 28px;padding:0;list-style:none}
+#drawer .tests li{font:13px var(--mono);overflow-wrap:anywhere;margin-bottom:6px}
+#drawer .tests li::before{content:"✓  ";color:var(--good)}#drawer .tests a{color:var(--soft)}
+.gos{display:flex;flex-wrap:wrap;gap:10px}
+.go{background:var(--blue);color:#fff;border:0;border-radius:8px;font:600 15px var(--sans);padding:11px 16px;cursor:pointer}
+@media (max-width:1180px){.method{grid-template-columns:repeat(2,1fr)}.bar .links{display:none}
+.cols{display:none}.check{grid-template-columns:20px minmax(0,1fr) 56px;gap:8px 16px}
+.check .soql,.check .hs{grid-column:2/3}.check .n{grid-column:3;grid-row:1}
+.hs .lbl{display:inline;font:11px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--faint);margin-right:8px}
+.note>summary{flex-wrap:wrap}.note>summary b{width:auto}.note>summary span:last-child{flex-basis:100%;padding-left:34px}}
+@media (max-width:720px){.sheet main{padding:32px 18px 48px}.bar{padding:0 18px}.brand span,.bar .meta>a:first-child{display:none}
+.hero{flex-direction:column;align-items:flex-start}.hero h1{font-size:34px}.sec-head{flex-direction:column}
+.method{grid-template-columns:1fr}.sheet .mstep,.fcard{min-height:0}.drawer-body{padding:28px 22px}
+#drawer{border-radius:0}#drawer dl{grid-template-columns:1fr;gap:6px}.sheet footer{flex-direction:column}}
+@media (prefers-reduced-motion:reduce){.sheet .mstep,.fcard{transition:none}}
+</style></head><body class="sheet">
+<nav class="bar" aria-label="Sections"><a class="brand" href="#top"><i></i><b>CRM-RECONCILE</b>
+<span>HubSpot ↔ Salesforce method sheet</span></a><span class="links"><a href="#checks">The 7 checks</a>
+<a href="#checklist">Checklist</a><a href="#notes">Notes</a><a href="#findings">Findings</a></span>
+<span class="meta"><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/docs/proof/score.md"><b>40/40</b> planted found</a>
+<a class="code" href="https://github.com/hdaguerre/crm-reconcile/">Code ↗</a></span></nav>
+<main id="top">
+<header class="hero"><div><h1>Where two CRMs disagree, and who fixes what.</h1>
+<p class="lede">The seven checks my tool runs, in order, and a checklist to run the same checks on your own org.</p>
+</div><div class="legend" aria-label="Legend"><p><span class="ring"></span>Runs on its own</p>
+<p><span class="dash"></span>A person decides</p></div></header>
 
-<section class="checklist" aria-labelledby="checklist-h">
-<div class="sec-head"><div><p class="kicker accent">Checklist · run this on your org</p>
-<h2 id="checklist-h">Eight queries, fifteen minutes, nothing written.</h2></div>
-<p class="where">Paste in Setup → Developer Console → Query Editor<br>or <code>sf data query -q "…"</code></p></div>
-<div class="cols" aria-hidden="true"><span></span><span>Check · why it hurts</span><span>Salesforce · SOQL</span>
-<span>HubSpot · same check</span><span>Test org</span></div><div class="check"><span class="box" aria-hidden="true"></span><div class="what"><b>Accounts sharing a website</b><span>The connector pairs a HubSpot company with one of them, maybe the wrong one.</span></div><div class="soql"><pre>SELECT Website, COUNT(Id) FROM Account WHERE Website != null GROUP BY Website HAVING COUNT(Id) &gt; 1</pre><button class="copy" data-label="Copy">Copy</button></div><p class="hs"><span class="lbl">HubSpot</span>Data Management → Data Quality → Manage duplicates (Professional and up)</p><p class="n" title="Rows on the test org">2</p></div><div class="check"><span class="box" aria-hidden="true"></span><div class="what"><b>Contacts sharing an email</b><span>HubSpot keeps one contact per email, so both sync into one.</span></div><div class="soql"><pre>SELECT Email, COUNT(Id) FROM Contact WHERE Email != null GROUP BY Email HAVING COUNT(Id) &gt; 1</pre><button class="copy" data-label="Copy">Copy</button></div><p class="hs"><span class="lbl">HubSpot</span>None: HubSpot keeps one contact per email</p><p class="n" title="Rows on the test org">1</p></div><div class="check"><span class="box" aria-hidden="true"></span><div class="what"><b>Accounts with no website</b><span>No domain to match on, so a second HubSpot company is likely.</span></div><div class="soql"><pre>SELECT Id, Name, Owner.Name FROM Account WHERE Website = null</pre><button class="copy" data-label="Copy">Copy</button></div><p class="hs"><span class="lbl">HubSpot</span>Companies → filter: Company domain name is unknown</p><p class="n" title="Rows on the test org">4</p></div><div class="check"><span class="box" aria-hidden="true"></span><div class="what"><b>Contacts with no account</b><span>They land in HubSpot with no company, and account views miss them.</span></div><div class="soql"><pre>SELECT Id, Name, Email FROM Contact WHERE AccountId = null</pre><button class="copy" data-label="Copy">Copy</button></div><p class="hs"><span class="lbl">HubSpot</span>Contacts → filter: Primary associated company is unknown</p><p class="n" title="Rows on the test org">3</p></div><div class="check"><span class="box" aria-hidden="true"></span><div class="what"><b>Contacts with no email</b><span>Nothing to match on, so they never reach HubSpot.</span></div><div class="soql"><pre>SELECT Id, Name, Owner.Name FROM Contact WHERE Email = null</pre><button class="copy" data-label="Copy">Copy</button></div><p class="hs"><span class="lbl">HubSpot</span>None: they never arrive in HubSpot</p><p class="n" title="Rows on the test org">0</p></div><div class="check"><span class="box" aria-hidden="true"></span><div class="what"><b>Open deals past their close date</b><span>They inflate the forecast in both systems until the rep acts.</span></div><div class="soql"><pre>SELECT Id, Name, StageName, CloseDate, Owner.Name FROM Opportunity WHERE IsClosed = false AND CloseDate &lt; TODAY</pre><button class="copy" data-label="Copy">Copy</button></div><p class="hs"><span class="lbl">HubSpot</span>Deals → filter: Close date is before Today, and Deal stage is none of the closed stages</p><p class="n" title="Rows on the test org">6</p></div><div class="check"><span class="box" aria-hidden="true"></span><div class="what"><b>Open deals with no contact role</b><span>The deal reaches HubSpot without its people, and attribution loses it.</span></div><div class="soql"><pre>SELECT Id, Name, Owner.Name FROM Opportunity WHERE IsClosed = false AND Id NOT IN (SELECT OpportunityId FROM OpportunityContactRole)</pre><button class="copy" data-label="Copy">Copy</button></div><p class="hs"><span class="lbl">HubSpot</span>Deals → filter: Number of associated contacts is equal to 0</p><p class="n" title="Rows on the test org">93</p></div><div class="check"><span class="box" aria-hidden="true"></span><div class="what"><b>Records owned by inactive users</b><span>Nobody works them, and the owner has no live HubSpot match.</span></div><div class="soql"><pre>SELECT Id, Name, Owner.Name FROM Account WHERE Owner.IsActive = false</pre><button class="copy" data-label="Copy">Copy</button></div><p class="hs"><span class="lbl">HubSpot</span>Companies → filter: Company owner, with “Show deactivated and removed owners” ticked</p><p class="n" title="Rows on the test org">0</p></div>
-<p class="small">Each query only reads. The last column is what it returned on my test org
-(<a href="https://github.com/hdaguerre/crm-reconcile/blob/master/docs/proof/org-checks.md">run log</a>); any rows on yours are records to look at.</p></section>
-
-<section class="method" aria-label="The seven checks"><article class="mstep" id="step-1">
+<section id="checks" aria-labelledby="checks-h"><div class="sec-head"><h2 id="checks-h">The seven checks</h2>
+<p>Click a card for the rule, the why, the code and the test.</p></div>
+<div class="method"><article class="mstep" id="step-1">
 <button class="open" aria-haspopup="dialog" aria-label="Step 1, Read only what&#x27;s in scope: open the detail"></button>
 <p class="tag"><span class="n">1</span>Read</p><h3>Read only what's in scope</h3><p class="short">Pull the records that carry one batch tag. The tag can't change the query.</p>
 <p class="metric"><b>964</b> records per system</p><p class="blueline">Read-only. Writes nothing.</p>
@@ -269,28 +285,22 @@ letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-right:8p
 <div class="detail" hidden><p class="kicker">Detail 7 · Write</p><h2>Write only what's approved</h2>
 <dl><dt>Rule</dt><dd>Field fixes, links and company attachments are written after a person approves them, one by one or as a batch of field fixes and links that blanks nothing. Merges, creates and stale deals are never written by the engine. Before each write it reads the live value: if it already matches, nothing is written; if it's no longer the value the diagnosis saw, nothing is written and a person looks again. Salesforce writes go through the duplicate rules like any user's.</dd><dt>Why</dt><dd>A finding is a snapshot. This stops an old finding from overwriting a rep's newer edit, and it makes a second run write nothing.</dd><dt>On this run</dt><dd>177 fixes for approval; 24 left to a person.</dd></dl>
 <p class="kicker">Where it's enforced</p><p class="links"><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/src/crm_reconcile/salesforce.py#L141"><code>salesforce.py</code> apply</a> · <a href="https://github.com/hdaguerre/crm-reconcile/blob/master/src/crm_reconcile/hubspot.py#L179"><code>hubspot.py</code> apply</a> · <a href="https://github.com/hdaguerre/crm-reconcile/blob/master/src/crm_reconcile/__main__.py#L26"><code>__main__.py</code> SAFE_KINDS</a></p><ul class="tests"><li><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/tests/test_salesforce.py#L175" title="tests/test_salesforce.py">test_apply_leaves_a_changed_value_and_never_overrides_the_duplicate_rules</a></li><li><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/tests/test_hubspot.py#L121" title="tests/test_hubspot.py">test_apply_writes_a_field_fix_once_and_a_second_apply_writes_nothing</a></li><li><a href="https://github.com/hdaguerre/crm-reconcile/blob/master/tests/test_salesforce.py#L169" title="tests/test_salesforce.py">test_apply_refuses_fixes_a_person_must_make</a></li></ul>
-<div class="gos"><button class="go" data-go="issues">See the findings →</button></div></div></article><aside class="legend"><p class="kicker">How to read</p><p><span class="ring"></span>Runs on its own</p><p><span class="dash"></span>A person decides</p><p class="small">Click a step for the rule, the why, the code and the test that holds it.</p></aside></section>
+<div class="gos"><button class="go" data-go="issues">See the findings →</button></div></div></article><button class="fcard" data-go="issues"><span class="k">The test run</span><span class="big">201</span><span class="txt">findings, each with the records, the fix, and who acts on it.</span><span class="cta">Browse the findings →</span></button></div></section>
 
-<section class="notes">
-<div><p class="kicker">Note A · Salesforce on its own</p><p>I set up what Salesforce offers first: matching and duplicate
-rules, and a rule that a new contact needs an account (<a href="https://github.com/hdaguerre/crm-reconcile/blob/master/salesforce">deployable</a>). They can't see
-HubSpot. And they warn in the browser but refuse the same save through the API, unless the caller says
-<code>allowSave</code> (<a href="https://github.com/hdaguerre/crm-reconcile/blob/master/docs/proof/salesforce-rules.md">proof</a>). Test a rule through the API before
-your integrations write through it.</p></div>
-<div><p class="kicker">Note B · How I know it works</p><p>40 problems planted across five types, plus
-8 look-alikes that are fine. Found 40 of 40, 0 records flagged
-that weren't planted, 0 look-alikes flagged. Every step is tested against stand-in HubSpot,
-Salesforce and Claude servers.</p></div>
-<div><p class="kicker">Note C · Not covered</p><p>Salesforce Leads. The native connector's own settings: whether
-contacts arrive as Leads or Contacts, which segment syncs. Real mess: the data is synthetic, 1,928 records, with
-the drift planted by me.</p></div>
-<div><p class="kicker">Note D · Run it on your book</p><p>Two CSV exports, no keys, nothing written back.</p>
-<pre class="cmd">python -m crm_reconcile diagnose-files ./exports</pre></div>
-</section>
+<section class="checklist panel" id="checklist" aria-label="Checklist"><details open>
+<summary><span class="pm" aria-hidden="true"></span><span class="sum"><b>Run the same checks on your org</b>
+<span>8 read-only queries, about fifteen minutes. Paste them in Setup → Developer Console → Query Editor,
+or run <code>sf data query -q "…"</code>.</span></span></summary>
+<div class="cols" aria-hidden="true"><span></span><span>Check · why it hurts</span><span>Salesforce query</span>
+<span>In HubSpot</span><span>Test org</span></div><div class="check"><span class="box" aria-hidden="true"></span><div class="what"><b>Accounts sharing a website</b><span>The connector pairs a HubSpot company with one of them, maybe the wrong one.</span></div><div class="soql"><pre>SELECT Website, COUNT(Id) FROM Account WHERE Website != null GROUP BY Website HAVING COUNT(Id) &gt; 1</pre><button class="copy" data-label="Copy">Copy</button></div><p class="hs"><span class="lbl">HubSpot</span>Data Management → Data Quality → Manage duplicates (Professional and up)</p><p class="n" title="Rows on the test org">2</p></div><div class="check"><span class="box" aria-hidden="true"></span><div class="what"><b>Contacts sharing an email</b><span>HubSpot keeps one contact per email, so both sync into one.</span></div><div class="soql"><pre>SELECT Email, COUNT(Id) FROM Contact WHERE Email != null GROUP BY Email HAVING COUNT(Id) &gt; 1</pre><button class="copy" data-label="Copy">Copy</button></div><p class="hs"><span class="lbl">HubSpot</span>None: HubSpot keeps one contact per email</p><p class="n" title="Rows on the test org">1</p></div><div class="check"><span class="box" aria-hidden="true"></span><div class="what"><b>Accounts with no website</b><span>No domain to match on, so a second HubSpot company is likely.</span></div><div class="soql"><pre>SELECT Id, Name, Owner.Name FROM Account WHERE Website = null</pre><button class="copy" data-label="Copy">Copy</button></div><p class="hs"><span class="lbl">HubSpot</span>Companies → filter: Company domain name is unknown</p><p class="n" title="Rows on the test org">4</p></div><div class="check"><span class="box" aria-hidden="true"></span><div class="what"><b>Contacts with no account</b><span>They land in HubSpot with no company, and account views miss them.</span></div><div class="soql"><pre>SELECT Id, Name, Email FROM Contact WHERE AccountId = null</pre><button class="copy" data-label="Copy">Copy</button></div><p class="hs"><span class="lbl">HubSpot</span>Contacts → filter: Primary associated company is unknown</p><p class="n" title="Rows on the test org">3</p></div><div class="check"><span class="box" aria-hidden="true"></span><div class="what"><b>Contacts with no email</b><span>Nothing to match on, so they never reach HubSpot.</span></div><div class="soql"><pre>SELECT Id, Name, Owner.Name FROM Contact WHERE Email = null</pre><button class="copy" data-label="Copy">Copy</button></div><p class="hs"><span class="lbl">HubSpot</span>None: they never arrive in HubSpot</p><p class="n" title="Rows on the test org">0</p></div><div class="check"><span class="box" aria-hidden="true"></span><div class="what"><b>Open deals past their close date</b><span>They inflate the forecast in both systems until the rep acts.</span></div><div class="soql"><pre>SELECT Id, Name, StageName, CloseDate, Owner.Name FROM Opportunity WHERE IsClosed = false AND CloseDate &lt; TODAY</pre><button class="copy" data-label="Copy">Copy</button></div><p class="hs"><span class="lbl">HubSpot</span>Deals → filter: Close date is before Today, and Deal stage is none of the closed stages</p><p class="n" title="Rows on the test org">6</p></div><div class="check"><span class="box" aria-hidden="true"></span><div class="what"><b>Open deals with no contact role</b><span>The deal reaches HubSpot without its people, and attribution loses it.</span></div><div class="soql"><pre>SELECT Id, Name, Owner.Name FROM Opportunity WHERE IsClosed = false AND Id NOT IN (SELECT OpportunityId FROM OpportunityContactRole)</pre><button class="copy" data-label="Copy">Copy</button></div><p class="hs"><span class="lbl">HubSpot</span>Deals → filter: Number of associated contacts is equal to 0</p><p class="n" title="Rows on the test org">93</p></div><div class="check"><span class="box" aria-hidden="true"></span><div class="what"><b>Records owned by inactive users</b><span>Nobody works them, and the owner has no live HubSpot match.</span></div><div class="soql"><pre>SELECT Id, Name, Owner.Name FROM Account WHERE Owner.IsActive = false</pre><button class="copy" data-label="Copy">Copy</button></div><p class="hs"><span class="lbl">HubSpot</span>Companies → filter: Company owner, with “Show deactivated and removed owners” ticked</p><p class="n" title="Rows on the test org">0</p></div>
+<p class="small">The last column is what each query returned on my test org
+(<a href="https://github.com/hdaguerre/crm-reconcile/blob/master/docs/proof/org-checks.md">run log</a>). Any rows on yours are records to look at.</p></details></section>
+
+<section class="panel notes" id="notes" aria-label="Notes"><details class="note"><summary><span class="pm" aria-hidden="true"></span><b>What Salesforce does on its own</b><span>Duplicate rules warn in the browser but block the same save through the API.</span></summary><div class="note-body"><p>I set up what Salesforce offers first: matching and duplicate rules, and a rule that a new contact needs an account (<a href="https://github.com/hdaguerre/crm-reconcile/blob/master/salesforce">the setup, deployable</a>). They catch duplicates inside Salesforce at the moment of saving. They can't see HubSpot, so they can't find a record missing from one side or a field the two systems disagree on.</p><p>The rules here are set to warn. In the browser a rep can save anyway. Through the API the same save is refused unless the caller sends <code>allowSave</code> (<a href="https://github.com/hdaguerre/crm-reconcile/blob/master/docs/proof/salesforce-rules.md">proof</a>). Test a rule through the API before your integrations write through it.</p></div></details><details class="note"><summary><span class="pm" aria-hidden="true"></span><b>How I know it works</b><span>40 problems planted, 40 found, 0 look-alikes flagged.</span></summary><div class="note-body"><p>I loaded the same book into both systems and planted 40 problems across five types, plus 8 look-alikes that are fine. The run found 40 of 40, flagged 0 records that weren't planted, and 0 of the look-alikes (<a href="https://github.com/hdaguerre/crm-reconcile/blob/master/docs/proof/score.md">score</a> · <a href="https://github.com/hdaguerre/crm-reconcile/blob/master/data/answer_key.json">answer key</a>).</p><p>Each step is tested against stand-in HubSpot, Salesforce and Claude servers, so the rules hold without the live systems. That proves the steps do what they say. It doesn't predict what they'd find in a real org.</p></div></details><details class="note"><summary><span class="pm" aria-hidden="true"></span><b>What this doesn't cover</b><span>Salesforce Leads, the native connector's settings, real-world mess.</span></summary><div class="note-body"><p><b>Leads.</b> It models accounts, contacts and opportunities, not the Salesforce Lead object.</p><p><b>The native connector.</b> It wasn't installed here. In a real org I'd start there: whether HubSpot contacts arrive as Leads or Contacts, which segment is allowed to sync, and the rule on each field.</p><p><b>Real mess.</b> The data is synthetic, 1,928 records across both systems, and I planted the problems myself.</p></div></details><details class="note"><summary><span class="pm" aria-hidden="true"></span><b>Run it on your own exports</b><span>Two CSV files, no keys, nothing written back.</span></summary><div class="note-body"><p>Export companies, contacts and deals from both systems into one folder, then run:</p><pre class="cmd">python -m crm_reconcile diagnose-files ./exports</pre><p>You get the same findings as a report and a CSV. Nothing leaves your machine unless you turn on the Claude judge.</p></div></details></section>
 
 <details id="findings"><summary>All 201 findings from the test run</summary>
 <p class="hint">40 problems, plus 161 records that exist in both systems but aren't
-paired by id yet.</p>
+paired by id yet. 209 companies, 605 contacts and 150 deals per system.</p>
 <div class="filters" role="toolbar" aria-label="Filter findings">
 <button class="chip on" data-filter-type="issues">Problems <i>40</i></button><button class="chip" data-filter-type="duplicate">Duplicate in one system <i>10</i></button><button class="chip" data-filter-type="one_system_only">In one system only <i>8</i></button><button class="chip" data-filter-type="field_conflict">Field disagrees <i>10</i></button><button class="chip" data-filter-type="orphan_contact">Contact with no company <i>6</i></button><button class="chip" data-filter-type="stale">Stale open deal <i>6</i></button><button class="chip" data-filter-type="unlinked">Not linked yet <i>161</i></button>
 <input id="q" type="search" placeholder="Search a name" aria-label="Search a name">
@@ -1504,10 +1514,10 @@ paired by id yet.</p>
 <p class="fix"><b>Fix:</b> The owner updates the close date or closes the deal. Only the rep knows which.</p>
 <div class="foot"><span class="tag ok">✓ planted issue I39</span><span class="grow"></span><span class="muted">Left to a person: the engine never applies this kind of fix.</span></div></div></details></div></details>
 
-<footer><span>No real company or person appears here. Judge model <code>anthropic/claude-opus-5.6</code>.</span>
-<a href="https://github.com/hdaguerre/crm-reconcile/">Code and tests ↗</a></footer>
+<footer><span>No real company or person appears here. Run of 2026-12-30, judge model
+<code>anthropic/claude-opus-5.6</code>.</span><a href="https://github.com/hdaguerre/crm-reconcile/">Code and tests ↗</a></footer>
 </main>
-<dialog id="drawer" aria-labelledby="drawer-h"><button class="close" aria-label="Close">Esc ✕</button>
+<dialog id="drawer" aria-label="Step detail"><button class="close" aria-label="Close">×</button>
 <div class="drawer-body"></div></dialog>
 <script>
 (() => {
@@ -1546,9 +1556,9 @@ paired by id yet.</p>
       drawer.querySelector('.drawer-body').innerHTML = card.querySelector('.detail').innerHTML;
       drawer.showModal(); drawer.scrollTop = 0;
     }));
-    drawer.addEventListener('click', e => {
+    document.addEventListener('click', e => {
       const go = e.target.closest('[data-go]'); if (!go) return;
-      card = null; shut();
+      if (drawer.open) { card = null; shut(); }
       const all = document.getElementById('findings'); all.open = true;
       document.querySelector(`[data-filter-type="${go.dataset.go}"]`)?.click();
       all.scrollIntoView({behavior: 'smooth'});

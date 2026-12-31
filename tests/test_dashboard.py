@@ -51,11 +51,12 @@ def test_the_public_page_is_the_method_with_the_findings_closed(run):
     assert "Lead" in method and "synthetic" in method.lower()
 
 
-def test_the_public_page_opens_with_a_checklist_a_reader_can_run_on_their_own_org(run):
+def test_the_public_page_has_a_checklist_a_reader_can_run_on_their_own_org(run):
     findings, s = run
     page = render(findings, s, OWNERSHIP)
-    checklist = page.split('class="checklist"', 1)[1].split("</section>", 1)[0]
-    assert page.index('class="checklist"') < page.index('class="mstep"')
+    checklist = page.split('id="checklist"', 1)[1].split("</section>", 1)[0]
+    assert page.index('class="mstep"') < page.index('id="checklist"')  # the seven checks lead the page
+    assert "<details open" in checklist  # open by default, and the reader can fold it away
     assert checklist.count('class="check"') == len(ORG_CHECKS) == 8
     for check in ORG_CHECKS:
         assert escape(check["soql"]) in checklist and escape(check["hubspot"]) in checklist
@@ -65,7 +66,7 @@ def test_the_public_page_opens_with_a_checklist_a_reader_can_run_on_their_own_or
 def test_every_step_card_carries_its_detail_for_the_drawer(run):
     findings, s = run
     page = render(findings, s, OWNERSHIP)
-    assert "<dialog" in page
+    assert "<dialog" in page and 'aria-label="Close"' in page
     steps = [x.split("</article>", 1)[0] for x in page.split('class="mstep"')[1:]]
     assert all('class="detail"' in step and 'class="metric"' in step for step in steps)
 
