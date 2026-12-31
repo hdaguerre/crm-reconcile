@@ -156,9 +156,10 @@ def dashboard(args) -> None:
         print(f"public, read-only page -> {out.relative_to(ROOT)}")
         return
     token = secrets.token_urlsafe(24)
-    page = board.render(findings, result, ownership, token=token)
+    page = board.render(findings, result, ownership, local=True)
     server = board.serve(page, findings, lambda: dict(zip(("hubspot", "salesforce"), _systems())), token, args.port)
-    print(f"local page with Approve: {server.url}  (Ctrl+C stops it)", flush=True)
+    print(f"local page with Approve (the part after # is the key; it never reaches the server log):\n"
+          f"  {server.url}/#key={token}\n(Ctrl+C stops it)", flush=True)
     try:
         server.wait()
     except KeyboardInterrupt:

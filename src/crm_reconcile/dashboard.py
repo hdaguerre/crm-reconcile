@@ -1,8 +1,9 @@
 """The dashboard: one static page built from a diagnosis and its score.
 
-`render` builds the page. Without a token it is the public, read-only snapshot. With a token it is the local
-page, where each fix a person may approve gets an Approve button that posts to `serve`, a server on 127.0.0.1
-that writes the fix through the same adapters as `apply` (compare-and-set included).
+`render` builds the page: the public, read-only snapshot, or (local=True) the local page, where each fix a person
+may approve gets an Approve button that posts to `serve`, a server on 127.0.0.1 that writes the fix through the
+same adapters as `apply` (compare-and-set included). The approve token is never in the page: the operator gets it
+in the URL #fragment printed to the terminal, which the browser keeps to itself.
 """
 import hmac
 import json
@@ -125,8 +126,7 @@ def _bars(s: dict, findings: list) -> str:
     return "".join(out)
 
 
-def render(findings: dict, s: dict, ownership: dict, token: str | None = None) -> str:
-    local = token is not None
+def render(findings: dict, s: dict, ownership: dict, local: bool = False) -> str:
     fs = findings["findings"]
     j = s["judge"]
     rec = findings["records"]["hubspot"]
@@ -143,11 +143,10 @@ def render(findings: dict, s: dict, ownership: dict, token: str | None = None) -
         for o in ("companies", "contacts", "deals") for fld, r in ownership[o].items())
     chips = "".join(f'<button class="chip" data-filter-type="{t}">{TYPE_LABEL[t]} <i>{sum(f["type"] == t for f in fs)}</i>'
                     f"</button>" for t in ISSUE_TYPES)
-    meta = f'<meta name="approve-token" content="{_e(token)}">' if local else ""
     mode = ("<p class=\"mode local\">Local mode: Approve writes to the live systems through the same checks as "
             "<code>apply</code>.</p>" if local else "")
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">{meta}
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CRM reconcile · HubSpot ↔ Salesforce diagnostic</title>
 <style>{CSS}</style></head><body><main>
 <header>
@@ -235,6 +234,9 @@ def serve(page: str, findings: dict, adapters: Callable[[], dict], token: str, p
             self.send_header("Content-Type", f"{kind}; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Frame-Options", "DENY")  # no other site may frame the page and steer a click
+            self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             self.wfile.write(data)
 
@@ -414,12 +416,16 @@ JS = """
     b.addEventListener('mousemove', show); b.addEventListener('focus', () => show());
     b.addEventListener('mouseleave', () => tip.hidden = true); b.addEventListener('blur', () => tip.hidden = true);
   });
-  const token = document.querySelector('meta[name="approve-token"]');
-  if (token) document.querySelectorAll('[data-approve]').forEach(b => b.addEventListener('click', async () => {
+  const token = location.hash.startsWith('#key=') ? location.hash.slice(5) : '';
+  if (token) history.replaceState(null, '', location.pathname);
+  const approves = document.querySelectorAll('[data-approve]');
+  if (approves.length && !token) approves.forEach(b => { b.disabled = true;
+    b.nextElementSibling.textContent = 'Open the link printed in the terminal to approve'; });
+  if (token) approves.forEach(b => b.addEventListener('click', async () => {
     const out = b.nextElementSibling; b.disabled = true; out.textContent = 'Writing…';
     try {
       const r = await fetch('/approve', {method: 'POST', headers: {'Content-Type': 'application/json',
-        'X-Approve-Token': token.content}, body: JSON.stringify({id: b.dataset.approve})});
+        'X-Approve-Token': token}, body: JSON.stringify({id: b.dataset.approve})});
       const j = await r.json();
       out.textContent = r.ok ? ({'written': '✓ Written', 'already set': '✓ Already set',
         'changed since diagnose': '⚠ Changed since diagnose: run it again'}[j.status] || j.status) : '✕ ' + j.error;

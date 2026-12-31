@@ -1609,12 +1609,16 @@ Snapshot of batch <code>seed-v2</code>. Judge model <code>anthropic/claude-opus-
     b.addEventListener('mousemove', show); b.addEventListener('focus', () => show());
     b.addEventListener('mouseleave', () => tip.hidden = true); b.addEventListener('blur', () => tip.hidden = true);
   });
-  const token = document.querySelector('meta[name="approve-token"]');
-  if (token) document.querySelectorAll('[data-approve]').forEach(b => b.addEventListener('click', async () => {
+  const token = location.hash.startsWith('#key=') ? location.hash.slice(5) : '';
+  if (token) history.replaceState(null, '', location.pathname);
+  const approves = document.querySelectorAll('[data-approve]');
+  if (approves.length && !token) approves.forEach(b => { b.disabled = true;
+    b.nextElementSibling.textContent = 'Open the link printed in the terminal to approve'; });
+  if (token) approves.forEach(b => b.addEventListener('click', async () => {
     const out = b.nextElementSibling; b.disabled = true; out.textContent = 'Writing…';
     try {
       const r = await fetch('/approve', {method: 'POST', headers: {'Content-Type': 'application/json',
-        'X-Approve-Token': token.content}, body: JSON.stringify({id: b.dataset.approve})});
+        'X-Approve-Token': token}, body: JSON.stringify({id: b.dataset.approve})});
       const j = await r.json();
       out.textContent = r.ok ? ({'written': '✓ Written', 'already set': '✓ Already set',
         'changed since diagnose': '⚠ Changed since diagnose: run it again'}[j.status] || j.status) : '✕ ' + j.error;

@@ -47,10 +47,9 @@ def test_record_text_is_escaped(run):
 
 def test_the_local_page_has_an_approve_button_for_each_fix_a_person_can_approve(run):
     findings, s = run
-    page = render(findings, s, OWNERSHIP, token="tok-123")
+    page = render(findings, s, OWNERSHIP, local=True)
     approvable = [f for f in findings["findings"] if f["fix"] and f["fix"]["kind"] in APPROVABLE]
     assert page.count("data-approve=") == len(approvable) > 0
-    assert 'content="tok-123"' in page
 
 
 class FakeAdapter:
@@ -78,7 +77,10 @@ def _first(findings, kinds):
 def test_approve_writes_one_approvable_fix_through_its_adapter(local):
     server, findings, adapters = local
     assert server.url.startswith("http://127.0.0.1:")
-    assert requests.get(server.url).text == "<html>page</html>"
+    page = requests.get(server.url)
+    assert page.text == "<html>page</html>" and "tok-123" not in page.text  # the token only travels in the URL #fragment
+    assert page.headers["X-Frame-Options"] == "DENY"
+    assert "frame-ancestors 'none'" in page.headers["Content-Security-Policy"]
     f = _first(findings, {"update"})
     r = requests.post(server.url + "/approve", json={"id": f["id"]}, headers={"X-Approve-Token": "tok-123"})
     assert r.status_code == 200 and r.json() == {"id": f["id"], "status": "written"}
